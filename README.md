@@ -2,7 +2,23 @@
 
 An academic project for comparing five mobility interventions along the Jatinangor higher-education corridor. The planned local dashboard uses AHP to weight seven criteria, TOPSIS to rank the alternatives, and SAW to compare rankings across methods.
 
-This repository is at the setup stage. It contains the synthetic inputs, paper-based regression fixtures, and implementation notes for the five-person team. The Streamlit app and automated tests are next.
+This repository is at the setup stage. It contains the Streamlit scaffold, synthetic inputs, paper-based regression fixtures, and implementation notes for the five-person team.
+
+## Run the scaffold locally
+
+From the repository root, install the dependency once in a Python virtual environment:
+
+```sh
+python -m pip install -r prototype/requirements.txt
+```
+
+Then open the dashboard with one command:
+
+```sh
+python -m streamlit run prototype/app.py
+```
+
+Open `http://localhost:8501` if your browser does not open automatically. The page shows the synthetic matrix and the S0–S3 selector. The results section is reserved for the AHP, TOPSIS, and SAW integration.
 
 ## Repository layout
 
