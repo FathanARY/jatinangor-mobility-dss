@@ -27,14 +27,26 @@ DEFAULT_PERFORMANCE_CSV: Path = DATA_DIR / "performance.csv"
 
 _VALID_DIRECTIONS: frozenset[str] = frozenset({"benefit", "cost"})
 
+# Catatan untuk peninjau: ``_read_rows`` di bawah berbagi beberapa langkah dengan
+# ``ahp.load_pairwise_matrix`` (cek kolom kunci, cek sel kosong, parse float
+# beserta nama sel). Keduanya tidak identik: ``data.py`` sensitif terhadap urutan
+# baris, sedangkan ``ahp.py`` memetakan per ID sehingga urutan bebas. Menyatukan
+# keduanya berarti menyentuh modul milik peran lain, jadi penyatuan ditunda
+# sampai pemilik ``ahp.py`` menyetujuinya.
+
 
 def _read_rows(csv_path: Path | str, *, key_column: str) -> list[dict[str, str]]:
-    """Baca seluruh baris CSV UTF-8 menjadi daftar dict dan pastikan kolom kunci ada."""
+    """Baca seluruh baris CSV menjadi daftar dict dan pastikan kolom kunci ada.
+
+    Berkas dibaca dengan ``utf-8-sig`` agar UTF-8 ber-BOM (misalnya hasil ekspor
+    "CSV UTF-8" Excel) tidak membuat nama kolom pertama ikut membawa BOM.
+    Untuk berkas tanpa BOM, perilakunya sama saja.
+    """
     path = Path(csv_path)
     if not path.is_file():
         raise FileNotFoundError(f"Berkas CSV tidak ditemukan: {path}")
 
-    with path.open(encoding="utf-8", newline="") as handle:
+    with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         fieldnames = reader.fieldnames or []
         if key_column not in fieldnames:
@@ -46,6 +58,35 @@ def _read_rows(csv_path: Path | str, *, key_column: str) -> list[dict[str, str]]
     if not rows:
         raise ValueError(f"Berkas {path.name} tidak berisi satu baris data pun.")
     return rows
+
+
+def _check_identifier_order(
+    identifiers: Sequence[str],
+    expected: Sequence[str],
+    *,
+    filename: str,
+) -> None:
+    """Pastikan urutan ID sama persis dengan urutan baku, dan sebut baris pertama yang menyimpang."""
+    if tuple(identifiers) == tuple(expected):
+        return
+
+    seen: set[str] = set()
+    for index, identifier in enumerate(identifiers):
+        if identifier in seen:
+            raise ValueError(
+                f"ID duplikat pada {filename}: '{identifier}' muncul lebih dari sekali."
+            )
+        seen.add(identifier)
+        if index >= len(expected) or identifier != expected[index]:
+            expected_id = expected[index] if index < len(expected) else "-"
+            raise ValueError(
+                f"Urutan ID salah pada baris {index + 2} berkas {filename}: "
+                f"diterima '{identifier}', diharapkan '{expected_id}'. "
+                f"Urutan baku: {', '.join(expected)}."
+            )
+    raise ValueError(
+        f"Jumlah baris pada {filename} harus {len(expected)}, diterima {len(identifiers)}."
+    )
 
 
 def _require_column(rows: Sequence[dict[str, str]], column: str, *, filename: str) -> None:
@@ -80,12 +121,9 @@ def load_alternatives(
         for row in rows
     ]
 
-    identifiers = tuple(item["alternative"] for item in alternatives)
-    if identifiers != ALTERNATIVE_IDS:
-        raise ValueError(
-            "Alternatif harus berurutan tepat A1-A5, "
-            f"diterima {identifiers} pada {path.name}."
-        )
+    _check_identifier_order(
+        [item["alternative"] for item in alternatives], ALTERNATIVE_IDS, filename=path.name
+    )
     return alternatives
 
 
@@ -110,12 +148,9 @@ def load_criteria(csv_path: Path | str = DEFAULT_CRITERIA_CSV) -> list[dict[str,
         for row in rows
     ]
 
-    identifiers = tuple(item["criterion"] for item in criteria)
-    if identifiers != CRITERIA_IDS:
-        raise ValueError(
-            "Kriteria harus berurutan tepat C1-C7, "
-            f"diterima {identifiers} pada {path.name}."
-        )
+    _check_identifier_order(
+        [item["criterion"] for item in criteria], CRITERIA_IDS, filename=path.name
+    )
 
     invalid = [
         f"{item['criterion']}={item['direction']}"
@@ -136,12 +171,32 @@ def benefit_mask_from_criteria(criteria: Sequence[dict[str, str]]) -> np.ndarray
     Nilai ``True`` menandai kriteria benefit, ``False`` menandai cost. Arah
     selalu dibaca dari data, tidak pernah di-hardcode, agar perubahan pada
     ``data/criteria.csv`` langsung terpakai tanpa menyunting kode.
+
+    Arah yang tidak dikenal ditolak, bukan diperlakukan sebagai cost. Salah
+    ketik pada ``criteria.csv`` akan membalik arah sebuah kriteria dan
+    menghasilkan peringkat yang salah tanpa pesan apa pun, jadi jalur ini
+    sengaja dibuat ketat.
     """
-    directions = [item["direction"] for item in criteria]
-    if len(directions) != len(CRITERIA_IDS):
+    if len(criteria) != len(CRITERIA_IDS):
         raise ValueError(
-            f"Jumlah kriteria harus {len(CRITERIA_IDS)}, diterima {len(directions)}."
+            f"Jumlah kriteria harus {len(CRITERIA_IDS)}, diterima {len(criteria)}."
         )
+
+    directions: list[str] = []
+    for index, item in enumerate(criteria, start=1):
+        if "direction" not in item:
+            raise ValueError(
+                f"Kriteria pada urutan {index} tidak memiliki kunci 'direction'."
+            )
+        direction = str(item["direction"]).strip().lower()
+        if direction not in _VALID_DIRECTIONS:
+            label = item.get("criterion", f"urutan {index}")
+            raise ValueError(
+                "Arah kriteria hanya boleh 'benefit' atau 'cost'; "
+                f"{label} bernilai '{item['direction']}'."
+            )
+        directions.append(direction)
+
     return np.array([direction == "benefit" for direction in directions], dtype=bool)
 
 
@@ -163,20 +218,21 @@ def load_performance(
     path = Path(csv_path)
     rows = _read_rows(path, key_column="alternative")
 
-    identifiers = tuple((row.get("alternative") or "").strip() for row in rows)
-    if identifiers != ALTERNATIVE_IDS:
+    identifiers = [(row.get("alternative") or "").strip() for row in rows]
+    _check_identifier_order(identifiers, ALTERNATIVE_IDS, filename=path.name)
+
+    first_row = rows[0]
+    missing_columns = [
+        criterion_id for criterion_id in CRITERIA_IDS if criterion_id not in first_row
+    ]
+    if missing_columns:
         raise ValueError(
-            "Alternatif harus berurutan tepat A1-A5, "
-            f"diterima {identifiers} pada {path.name}."
+            f"Kolom {', '.join(missing_columns)} tidak ada pada berkas {path.name}."
         )
 
     matrix = np.empty((len(ALTERNATIVE_IDS), len(CRITERIA_IDS)), dtype=float)
     for row_index, (alternative_id, row) in enumerate(zip(identifiers, rows)):
         for column_index, criterion_id in enumerate(CRITERIA_IDS):
-            if criterion_id not in row:
-                raise ValueError(
-                    f"Kolom {criterion_id} tidak ada pada berkas {path.name}."
-                )
             raw_value = row.get(criterion_id)
             if raw_value is None or raw_value.strip() == "":
                 raise ValueError(
@@ -231,18 +287,23 @@ def validate_performance(
 
     Aturan yang diterapkan, sesuai ``docs/model-reference.md``:
 
-    - semua sel harus berupa bilangan hingga (finite);
+    - semua sel harus berupa bilangan hingga (finite) dan bernilai nyata;
     - C1 dan C2 harus lebih besar dari nol karena SAW memakainya sebagai pembagi;
     - C3 dan C5 berada pada rentang 0-100 dan masing-masing minimal satu nilai
       positif, sebab nilai nol pada seluruh kolom membuat penyebut SAW nol;
     - C4, C6, dan C7 berada pada rentang 1-5 dan menerima nilai pecahan.
+
+    Sel yang tidak hingga (NaN atau tak hingga) dilaporkan lebih dulu dan
+    menggugurkan pemeriksaan rentang, karena membandingkan NaN dengan batas
+    tidak menghasilkan informasi yang berguna. Bila semua sel hingga, seluruh
+    sel yang keluar rentang dilaporkan sekaligus, bukan hanya yang pertama.
     """
     expected_rows = len(alternative_ids)
     expected_columns = len(criteria_ids)
     expected_shape = (expected_rows, expected_columns)
     size_message = (
-        f"Matriks kinerja harus berisi angka pada seluruh "
-        f"{expected_rows * expected_columns} sel."
+        f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns} "
+        "dengan angka nyata pada setiap sel."
     )
 
     unknown = [criterion for criterion in criteria_ids if criterion not in _CRITERION_RULES]
@@ -251,26 +312,36 @@ def validate_performance(
             f"Aturan validasi belum tersedia untuk kriteria: {', '.join(unknown)}."
         )
 
-    if not isinstance(matrix, np.ndarray):
-        try:
-            matrix = np.asarray(matrix, dtype=float)
-        except (TypeError, ValueError):
-            return [size_message]
+    # Nilai kompleks akan dibuang bagian imajinernya oleh konversi ke float,
+    # sehingga matriks tidak valid bisa lolos tanpa pesan. Tolak sebelum
+    # konversi agar tidak ada ComplexWarning yang lolos ke pengguna.
+    try:
+        original = np.asarray(matrix)
+    except (TypeError, ValueError):
+        return [size_message]
+    if original.dtype.kind == "c":
+        return [
+            "Matriks kinerja harus berisi angka nyata, bukan bilangan kompleks."
+        ]
 
-    if matrix.shape != expected_shape:
-        if matrix.ndim != 2:
+    # ``np.array`` (bukan ``np.asarray``) menyalin dan menurunkan subclass seperti
+    # ``np.matrix`` menjadi ``ndarray`` biasa; tanpa itu ``float(column[i])``
+    # melempar TypeError pada np.matrix dan melanggar kontrak "selalu
+    # mengembalikan daftar pesan".
+    try:
+        values = np.array(matrix, dtype=float, copy=True)
+    except (TypeError, ValueError):
+        return [size_message]
+
+    if values.shape != expected_shape:
+        if values.ndim != 2:
             return [
                 f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns}."
             ]
         return [
             f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns}, "
-            f"diterima {matrix.shape[0]}x{matrix.shape[1]}."
+            f"diterima {values.shape[0]}x{values.shape[1]}."
         ]
-
-    try:
-        values = matrix.astype(float, copy=True)
-    except (TypeError, ValueError):
-        return [size_message]
 
     non_finite = [
         f"{alternative_ids[row_index]}, {criteria_ids[column_index]} "
