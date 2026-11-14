@@ -58,7 +58,14 @@ Pure Python with NumPy only; it never imports Streamlit and holds no mutable glo
 
 Two behaviours the dashboard depends on:
 
-- **Row order is enforced, not assumed.** `load_performance` and `load_alternatives` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally.
-- **Directions come from the data.** `BENEFIT_MASK` is derived from `criteria.csv` on every call, so editing the CSV changes the mask without a code change. The validation ranges are the exception: they are keyed by criterion ID, since `criteria.csv` carries no bound column and C7 is a benefit that still scores 1–5.
+- **Row order is enforced, not assumed.** `load_performance` and `load_alternatives` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally. The error names the first divergent row and the expected ID; duplicate IDs are rejected separately.
+- **Directions come from the data.** `load_benefit_mask()` derives the mask from `criteria.csv` on every call, so editing the CSV changes the mask without a code change. An unrecognised `direction` raises `ValueError` rather than being treated as a cost, because a typo would otherwise silently flip a criterion. The validation ranges are the exception: they are keyed by criterion ID, since `criteria.csv` carries no bound column and C7 is a benefit that still scores 1–5.
 
-`validate_performance` reports every offending cell rather than stopping at the first one, and names the cell in the message, for example `A2, C4 harus di antara 1 dan 5 (diterima 7).` The dashboard must hide rankings whenever this returns a non-empty list.
+Files are read as `utf-8-sig`, so a UTF-8 file carrying a BOM — an Excel "CSV UTF-8" export, for instance — loads normally instead of reporting the key column as missing.
+
+`validate_performance` names the offending cell in every message, for example `A2, C4 harus di antara 1 dan 5 (diterima 7).` It has two reporting modes, and the difference matters to the dashboard:
+
+- a cell that is not finite (NaN or infinite) is reported first and exclusively, since comparing NaN against a range bound yields nothing useful;
+- otherwise every finite cell outside its range is reported, not just the first one.
+
+Either way the result is a `list[str]`, never an exception, so the dashboard can hide rankings whenever it is non-empty.

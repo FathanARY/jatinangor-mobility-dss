@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -57,7 +58,7 @@ def test_load_performance_rejects_out_of_order_rows(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    with pytest.raises(ValueError, match="A1-A5"):
+    with pytest.raises(ValueError, match="Urutan ID salah pada baris 2"):
         load_performance(shuffled)
 
 
@@ -146,7 +147,7 @@ def test_loaders_reject_malformed_csv(tmp_path: Path) -> None:
         "alternative,C1,C2,C3,C4,C5,C6,C7\nA1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="A1-A5"):
+    with pytest.raises(ValueError, match="harus 5"):
         load_performance(partial_performance)
 
 
@@ -222,6 +223,66 @@ def test_validation_requires_one_positive_value_per_saw_denominator() -> None:
     assert errors == ["C3 harus memiliki minimal satu nilai positif."]
 
 
+def test_validation_requires_one_positive_value_on_c5_column() -> None:
+    # C5 punya aturan yang sama dengan C3. Tanpa tes ini, menghapus "C5" dari
+    # daftar kriteria yang wajib positif tidak menggagalkan suite.
+    matrix = load_performance()
+    matrix[:, 4] = 0.0
+
+    errors = validate_performance(matrix)
+
+    assert errors == ["C5 harus memiliki minimal satu nilai positif."]
+
+
+def test_validation_accepts_exact_range_boundaries() -> None:
+    # Batas bawah dan atas bersifat inklusif: 0.0 untuk C3/C5, serta 1.0 dan
+    # 5.0 untuk C4/C6/C7.
+    matrix = load_performance()
+    matrix[0, 2] = 0.0  # C3 batas bawah; kolom masih punya nilai positif lain
+    matrix[0, 4] = 0.0  # C5 batas bawah
+    matrix[1, 3] = 1.0  # C4 batas bawah
+    matrix[2, 3] = 5.0  # C4 batas atas
+    matrix[3, 5] = 1.0  # C6 batas bawah
+    matrix[4, 5] = 5.0  # C6 batas atas
+    matrix[0, 6] = 1.0  # C7 batas bawah
+    matrix[1, 6] = 5.0  # C7 batas atas
+
+    assert validate_performance(matrix) == []
+
+
+def test_validation_returns_messages_for_ndarray_subclasses() -> None:
+    # np.matrix adalah subclass ndarray 2D. Sebelum diperbaiki, fungsi ini
+    # melempar TypeError alih-alih mengembalikan daftar pesan.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PendingDeprecationWarning)
+        matrix = np.matrix(load_performance())
+
+    assert validate_performance(matrix) == []
+
+
+def test_validation_rejects_complex_values() -> None:
+    matrix = load_performance().astype(complex)
+    matrix[0, 0] = 1 + 2j
+
+    errors = validate_performance(matrix)
+
+    assert errors == [
+        "Matriks kinerja harus berisi angka nyata, bukan bilangan kompleks."
+    ]
+
+
+def test_validation_reports_every_out_of_range_cell() -> None:
+    matrix = load_performance()
+    matrix[0, 3] = 9.0  # A1, C4
+    matrix[2, 5] = 0.5  # A3, C6
+
+    errors = validate_performance(matrix)
+
+    assert len(errors) == 2
+    assert "A1, C4 harus di antara 1 dan 5 (diterima 9)." in errors
+    assert "A3, C6 harus di antara 1 dan 5 (diterima 0.5)." in errors
+
+
 def test_validation_rejects_zero_on_benefit_criterion_with_narrow_range() -> None:
     # C7 adalah benefit, tetapi rentangnya 1-5. Batas mengikuti ID kriteria,
     # bukan arah benefit/cost, sehingga nol harus tetap ditolak.
@@ -254,7 +315,7 @@ def test_validation_rejects_wrong_shape_and_non_numeric_input() -> None:
 
     with_strings = [["a"] * 7 for _ in range(5)]
     assert validate_performance(with_strings) == [
-        "Matriks kinerja harus berisi angka pada seluruh 35 sel."
+        "Matriks kinerja harus berisi angka nyata pada seluruh 35 sel."
     ]
 
 
@@ -276,3 +337,63 @@ def test_reset_performance_returns_independent_copy() -> None:
 
     assert second[0, 0] == 68.5
     assert np.array_equal(second, PAPER_PERFORMANCE)
+
+
+def test_loader_accepts_utf8_with_bom(tmp_path: Path) -> None:
+    # Berkas hasil ekspor "CSV UTF-8" Excel membawa BOM. Tanpa penanganan,
+    # nama kolom pertama ikut membawa BOM dan kolom kunci tidak ditemukan.
+    bom_file = tmp_path / "performance.csv"
+    payload = DEFAULT_PERFORMANCE_CSV.read_bytes()
+    bom_file.write_bytes(b"\xef\xbb\xbf" + payload)
+
+    assert np.array_equal(load_performance(bom_file), PAPER_PERFORMANCE)
+
+
+def test_loader_reports_first_divergent_row(tmp_path: Path) -> None:
+    swapped = tmp_path / "performance.csv"
+    swapped.write_text(
+        "alternative,C1,C2,C3,C4,C5,C6,C7\n"
+        "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
+        "A3,52.4,120.0,48.0,3.5,50.0,3.0,3.0\n"
+        "A2,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
+        "A4,62.0,160.0,60.0,2.4,85.0,4.0,2.0\n"
+        "A5,44.8,95.0,92.0,1.2,90.0,5.0,5.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="baris 3"):
+        load_performance(swapped)
+
+
+def test_loader_rejects_duplicate_alternative_id(tmp_path: Path) -> None:
+    duplicated = tmp_path / "performance.csv"
+    duplicated.write_text(
+        "alternative,C1,C2,C3,C4,C5,C6,C7\n"
+        "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
+        "A1,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
+        "A3,52.4,120.0,48.0,3.5,50.0,3.0,3.0\n"
+        "A4,62.0,160.0,60.0,2.4,85.0,4.0,2.0\n"
+        "A5,44.8,95.0,92.0,1.2,90.0,5.0,5.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplikat"):
+        load_performance(duplicated)
+
+
+def test_benefit_mask_rejects_unknown_direction() -> None:
+    # Salah ketik arah tidak boleh diam-diam dianggap cost; itu akan membalik
+    # arah kriteria dan menghasilkan peringkat salah tanpa pesan.
+    criteria = [
+        {"criterion": f"C{index}", "direction": "mx"} for index in range(1, 8)
+    ]
+
+    with pytest.raises(ValueError, match="benefit"):
+        benefit_mask_from_criteria(criteria)
+
+
+def test_benefit_mask_rejects_missing_direction_key() -> None:
+    criteria = [{"criterion": f"C{index}"} for index in range(1, 8)]
+
+    with pytest.raises(ValueError, match="direction"):
+        benefit_mask_from_criteria(criteria)
