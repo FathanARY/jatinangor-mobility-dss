@@ -302,8 +302,8 @@ def validate_performance(
     expected_columns = len(criteria_ids)
     expected_shape = (expected_rows, expected_columns)
     size_message = (
-        f"Matriks kinerja harus berisi angka nyata pada seluruh "
-        f"{expected_rows * expected_columns} sel."
+        f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns} "
+        "dengan angka nyata pada setiap sel."
     )
 
     unknown = [criterion for criterion in criteria_ids if criterion not in _CRITERION_RULES]

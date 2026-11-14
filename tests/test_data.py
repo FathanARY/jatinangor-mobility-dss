@@ -260,6 +260,47 @@ def test_validation_returns_messages_for_ndarray_subclasses() -> None:
     assert validate_performance(matrix) == []
 
 
+def test_validation_never_raises_for_hostile_input() -> None:
+    # Kontraknya: selalu mengembalikan daftar pesan, tidak pernah melempar.
+    # Ini jalur yang bisa dicapai dari editor tabel di dashboard.
+    hostile: list[object] = [
+        None,
+        {"a": [1] * 7},
+        np.float64(5.0),
+        [[1, 2, 3], [4, 5], [6, 7, 8]],  # list bergerigi
+        (value for value in range(35)),  # generator
+        np.ma.masked_array(load_performance()),
+        np.array(load_performance(), dtype=object).astype(str),
+    ]
+
+    for value in hostile:
+        result = validate_performance(value)  # tidak boleh melempar
+        assert isinstance(result, list)
+        assert all(isinstance(message, str) for message in result)
+
+
+def test_validation_reports_none_cell_like_an_empty_editor_cell() -> None:
+    matrix = np.array(load_performance(), dtype=object)
+    matrix[0, 2] = None
+
+    errors = validate_performance(matrix)
+
+    assert errors == ["A1, C3 harus berupa angka hingga."]
+
+
+def test_validation_reports_range_errors_and_the_zero_denominator_rule() -> None:
+    # Kolom yang seluruhnya negatif melanggar dua aturan sekaligus: rentang per
+    # sel dan syarat minimal satu nilai positif. Keduanya dilaporkan.
+    matrix = load_performance()
+    matrix[:, 2] = -5.0
+
+    errors = validate_performance(matrix)
+
+    assert len(errors) == 6
+    assert "A1, C3 harus di antara 0 dan 100 (diterima -5)." in errors
+    assert "C3 harus memiliki minimal satu nilai positif." in errors
+
+
 def test_validation_rejects_complex_values() -> None:
     matrix = load_performance().astype(complex)
     matrix[0, 0] = 1 + 2j
@@ -315,7 +356,7 @@ def test_validation_rejects_wrong_shape_and_non_numeric_input() -> None:
 
     with_strings = [["a"] * 7 for _ in range(5)]
     assert validate_performance(with_strings) == [
-        "Matriks kinerja harus berisi angka nyata pada seluruh 35 sel."
+        "Matriks kinerja harus berukuran 5x7 dengan angka nyata pada setiap sel."
     ]
 
 
@@ -379,6 +420,40 @@ def test_loader_rejects_duplicate_alternative_id(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="duplikat"):
         load_performance(duplicated)
+
+
+def test_loader_rejects_wrong_final_alternative_id(tmp_path: Path) -> None:
+    # Baris terakhir juga harus diperiksa. Tanpa tes ini, menerima ID salah di
+    # posisi terakhir tidak menggagalkan suite.
+    wrong_last = tmp_path / "performance.csv"
+    wrong_last.write_text(
+        "alternative,C1,C2,C3,C4,C5,C6,C7\n"
+        "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
+        "A2,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
+        "A3,52.4,120.0,48.0,3.5,50.0,3.0,3.0\n"
+        "A4,62.0,160.0,60.0,2.4,85.0,4.0,2.0\n"
+        "A6,44.8,95.0,92.0,1.2,90.0,5.0,5.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="baris 6"):
+        load_performance(wrong_last)
+
+
+def test_loader_rejects_missing_performance_column(tmp_path: Path) -> None:
+    truncated = tmp_path / "performance.csv"
+    truncated.write_text(
+        "alternative,C1,C2,C3,C4,C5,C7\n"
+        "A1,68.5,185.0,52.0,3.2,65.0,4.0\n"
+        "A2,78.0,210.0,88.0,1.8,45.0,4.0\n"
+        "A3,52.4,120.0,48.0,3.5,50.0,3.0\n"
+        "A4,62.0,160.0,60.0,2.4,85.0,2.0\n"
+        "A5,44.8,95.0,92.0,1.2,90.0,5.0\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="C6"):
+        load_performance(truncated)
 
 
 def test_benefit_mask_rejects_unknown_direction() -> None:
