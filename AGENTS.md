@@ -47,7 +47,7 @@ tests/              test_*.py dan fixtures/expected_rankings.csv (regresi dari p
 docs/               model-reference.md
 ```
 
-Status saat ini: `prototype/ahp.py` dan `tests/test_ahp.py` (perhitungan bobot dasar AHP dan rasio konsistensi CR) sudah terimplementasi. `prototype/app.py` baru menampilkan matriks kinerja default dan selector skenario (`S0–S3`). Loader/validasi `data.py`, preset skenario `S1–S3`, modul `TOPSIS` & `SAW`, serta integrasi penuh ke dashboard belum diimplementasi.
+Status saat ini: `prototype/ahp.py` dan `tests/test_ahp.py` (perhitungan bobot dasar AHP dan rasio konsistensi CR) sudah terimplementasi. `prototype/data.py` dan `tests/test_data.py` (loader CSV default, mask arah kriteria, validasi per sel, reset matriks) sudah terimplementasi. `prototype/app.py` baru menampilkan matriks kinerja default dan selector skenario (`S0–S3`). Preset skenario `S1–S3`, modul `TOPSIS` & `SAW`, serta integrasi penuh ke dashboard belum diimplementasi.
 
 ## 4. Perintah, Dependensi, & Dokumentasi Setup
 
