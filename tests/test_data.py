@@ -260,23 +260,39 @@ def test_validation_returns_messages_for_ndarray_subclasses() -> None:
     assert validate_performance(matrix) == []
 
 
-def test_validation_never_raises_for_hostile_input() -> None:
+def test_validation_never_raises_for_non_matrix_input() -> None:
     # Kontraknya: selalu mengembalikan daftar pesan, tidak pernah melempar.
-    # Ini jalur yang bisa dicapai dari editor tabel di dashboard.
-    hostile: list[object] = [
+    # Ini jalur yang bisa dicapai dari editor tabel di dashboard. Semua input
+    # di bawah tidak bisa dibaca sebagai matriks 5x7, jadi harus menghasilkan
+    # pesan, bukan daftar kosong dan bukan exception.
+    unusable: list[object] = [
         None,
         {"a": [1] * 7},
         np.float64(5.0),
         [[1, 2, 3], [4, 5], [6, 7, 8]],  # list bergerigi
-        (value for value in range(35)),  # generator
-        np.ma.masked_array(load_performance()),
-        np.array(load_performance(), dtype=object).astype(str),
+        (value for value in range(35)),  # generator, bukan urutan 5x7
+        ["a"] * 35,
     ]
 
-    for value in hostile:
-        result = validate_performance(value)  # tidak boleh melempar
+    for value in unusable:
+        result = validate_performance(value)
         assert isinstance(result, list)
+        assert result != [], f"input {type(value).__name__} seharusnya dilaporkan tidak valid"
         assert all(isinstance(message, str) for message in result)
+
+
+def test_validation_accepts_equivalent_representations_of_the_paper_matrix() -> None:
+    # Bentuk lain dari matriks yang sama tetap valid: masked array dengan mask
+    # kosong, object-dtype berisi string numerik, dan integer dtype.
+    paper = load_performance()
+    equivalents: list[object] = [
+        np.ma.masked_array(paper.copy()),
+        np.array(paper, dtype=object).astype(str),
+        paper.astype(int),
+    ]
+
+    for value in equivalents:
+        assert validate_performance(value) == []
 
 
 def test_validation_reports_none_cell_like_an_empty_editor_cell() -> None:
