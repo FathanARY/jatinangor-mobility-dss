@@ -2,23 +2,47 @@
 
 An academic project for comparing five mobility interventions along the Jatinangor higher-education corridor. The planned local dashboard uses AHP to weight seven criteria, TOPSIS to rank the alternatives, and SAW to compare rankings across methods.
 
-This repository is at the setup stage. It contains the Streamlit scaffold, synthetic inputs, paper-based regression fixtures, and implementation notes for the five-person team.
+This repository contains the Streamlit dashboard, data loader and validation (`prototype/data.py`), baseline AHP calculation (`prototype/ahp.py`), dashboard integration/adapter logic (`prototype/dashboard.py`, `prototype/app.py`), synthetic inputs, paper-based regression fixtures, and implementation notes for the five-person team.
 
-## Run the scaffold locally
+## Setup and run locally
 
-From the repository root, install the dependency once in a Python virtual environment:
+Create and activate a Python virtual environment (`.venv`) from the repository root, then install the pinned runtime dependencies:
 
-```sh
+**Windows (PowerShell):**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r prototype/requirements.txt
 ```
 
-Then open the dashboard with one command:
+**macOS / Linux:**
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r prototype/requirements.txt
+```
+
+To run the automated test suite locally as well, install `pytest` into `.venv` (kept outside `prototype/requirements.txt`):
+
+```sh
+python -m pip install pytest
+```
+
+Open the dashboard with one command (from an activated `.venv`, or prefix with `.\.venv\Scripts\python.exe` on Windows):
 
 ```sh
 python -m streamlit run prototype/app.py
 ```
 
-Open `http://localhost:8501` if your browser does not open automatically. The page shows the synthetic matrix and the S0–S3 selector. The results section is reserved for the AHP, TOPSIS, and SAW integration.
+Open `http://localhost:8501` if your browser does not open automatically. The dashboard provides the fixed 5 × 7 performance matrix editor (35 editable cells), per-cell validation with hidden results when invalid, AHP baseline weights and approximate CR, S0–S3 scenario selection, S0 vs active comparison chart, and reset to the paper matrix and S0. While `prototype/scenarios.py` (Role 2) and `prototype/ranking.py` (Role 3) are not yet merged, the UI falls back to S0 AHP weights and `tests/fixtures/expected_rankings.csv` preview stubs with an explicit banner.
+
+Run the automated test suite:
+
+```sh
+python -m pytest -v
+```
 
 ## Repository layout
 
