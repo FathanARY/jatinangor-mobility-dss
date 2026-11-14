@@ -101,6 +101,7 @@ Aturan lintas-peran:
 ## 10. Alur Kerja Tim (git)
 
 - Branch fitur dari `main`: `feat/<peran>-<topik>`, lalu buka PR. Jangan push langsung ke `main`.
+- **Pengecualian:** pemilik repo (akun GitHub `FathanARY`) boleh meminta commit/push langsung ke `main`, kapan pun. Berlaku hanya jika pemilik sendiri yang memintanya; anggota lain tetap lewat branch dan PR.
 - Satu PR = satu peran/tujuan. Sebutkan file contract yang disentuh.
 - Jalankan app dan tes yang relevan sebelum PR. Cantumkan hasilnya di deskripsi PR.
 - Jangan commit `.venv/`, `.env*`, atau `secrets.toml`. Jangan membaca atau menyimpan kredensial.
