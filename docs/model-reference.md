@@ -42,3 +42,23 @@ Keep the CSV files in UTF-8. Numeric cells use a decimal point. Preserve the ord
 | 5 · QA and demo | Turn the paper fixtures into automated checks and verify S0 → S1 → edit → reset in the app. Document setup and test the demo on a second laptop. |
 
 The baseline CR is `0.00586460` to eight decimals. Baseline weights in C1–C7 order display as `0.1837, 0.1045, 0.1837, 0.3031, 0.1045, 0.0602, 0.0602`. The fixture holds all 20 published TOPSIS scores and five published SAW scores, with ranks. In S1, editing A5/C6 from `5` to `1` should move A5 to first at TOPSIS `1.0000`. Reset should restore the paper's matrix and S0.
+
+### Role 1 interface (`prototype/data.py`)
+
+Pure Python with NumPy only; it never imports Streamlit and holds no mutable global state.
+
+| Function | Returns |
+| --- | --- |
+| `load_alternatives(csv_path=DEFAULT_ALTERNATIVES_CSV)` | `list[dict]` with `alternative`, `name`, `description`, in CSV order |
+| `load_criteria(csv_path=DEFAULT_CRITERIA_CSV)` | `list[dict]` with `criterion`, `name`, `unit`, `direction`, in CSV order |
+| `load_benefit_mask(csv_path=DEFAULT_CRITERIA_CSV)` | `np.ndarray` of `bool`, shape `(7,)`, `True` for benefits |
+| `load_performance(csv_path=DEFAULT_PERFORMANCE_CSV)` | `np.ndarray` of `float`, shape `(5, 7)`, rows A1–A5, columns C1–C7 |
+| `validate_performance(matrix)` | `list[str]`; empty means valid |
+| `reset_performance()` | fresh copy of the paper matrix |
+
+Two behaviours the dashboard depends on:
+
+- **Row order is enforced, not assumed.** `load_performance` and `load_alternatives` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally.
+- **Directions come from the data.** `BENEFIT_MASK` is derived from `criteria.csv` on every call, so editing the CSV changes the mask without a code change. The validation ranges are the exception: they are keyed by criterion ID, since `criteria.csv` carries no bound column and C7 is a benefit that still scores 1–5.
+
+`validate_performance` reports every offending cell rather than stopping at the first one, and names the cell in the message, for example `A2, C4 harus di antara 1 dan 5 (diterima 7).` The dashboard must hide rankings whenever this returns a non-empty list.
