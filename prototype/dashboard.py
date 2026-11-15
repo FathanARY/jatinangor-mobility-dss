@@ -213,6 +213,17 @@ def resolve_scenarios(
     return scenario_ids, scenario_labels, True
 
 
+def resolve_scenario_note(
+    scenario_id: str,
+    scenarios_module: ModuleType | None = None,
+) -> str:
+    """Ambil catatan fokus kriteria skenario dari ``prototype.scenarios`` atau fallback UI."""
+    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
+    if mod is not None and hasattr(mod, "scenario_note"):
+        return str(mod.scenario_note(scenario_id))
+    return SCENARIO_FOCUS_NOTES.get(scenario_id, "")
+
+
 def _coerce_weights_vector(
     raw_weights: Any,
     criteria_ids: Sequence[str] = CRITERIA_IDS,
@@ -271,22 +282,44 @@ def load_fixture_rankings(
     return results
 
 
+def _extract_entry_value(entry: Any, field: str) -> Any:
+    """Ambil nilai skalar dari entri langsung atau dict hasil ``rank_scores``."""
+    if isinstance(entry, Mapping):
+        return entry[field]
+    return entry
+
+
 def _normalize_method_output(
     method: str,
     payload: Any,
     alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
 ) -> MethodRanking:
     """Konversi keluaran metode perankingan (array atau dict per alternatif) ke ``MethodRanking``."""
-    raw_scores = payload["scores"] if isinstance(payload, Mapping) else payload.scores
-    raw_ranks = payload["ranks"] if isinstance(payload, Mapping) else payload.ranks
+    if (
+        isinstance(payload, Mapping)
+        and "scores" not in payload
+        and "ranks" not in payload
+        and all(aid in payload for aid in alternative_ids)
+    ):
+        raw_scores: Any = payload
+        raw_ranks: Any = payload
+    else:
+        raw_scores = payload["scores"] if isinstance(payload, Mapping) else payload.scores
+        raw_ranks = payload["ranks"] if isinstance(payload, Mapping) else payload.ranks
 
     if isinstance(raw_scores, Mapping):
-        scores = np.array([float(raw_scores[aid]) for aid in alternative_ids], dtype=float)
+        scores = np.array(
+            [float(_extract_entry_value(raw_scores[aid], "score")) for aid in alternative_ids],
+            dtype=float,
+        )
     else:
         scores = np.asarray(raw_scores, dtype=float)
 
     if isinstance(raw_ranks, Mapping):
-        ranks = np.array([int(raw_ranks[aid]) for aid in alternative_ids], dtype=int)
+        ranks = np.array(
+            [int(_extract_entry_value(raw_ranks[aid], "rank")) for aid in alternative_ids],
+            dtype=int,
+        )
     else:
         ranks = np.asarray(raw_ranks, dtype=int)
 
@@ -592,6 +625,7 @@ __all__ = [
     "is_matrix_modified",
     "load_fixture_rankings",
     "load_reference_data",
+    "resolve_scenario_note",
     "resolve_scenarios",
     "resolve_weights",
 ]
