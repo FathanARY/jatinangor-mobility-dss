@@ -44,6 +44,10 @@ Run the automated test suite:
 python -m pytest -v
 ```
 
+`tests/test_fixture_regression.py` checks the ranking engine against all 25 paper scores and the acceptance targets below. Until `prototype/ranking.py` (Role 3) and `prototype/scenarios.py` (Role 2) are merged, those checks are reported as **skipped**, not passed. Run `python -m pytest -rs` to list the skip reasons. Once both modules exist, the file must report no skips.
+
+The manual browser checklist (S0 → S1 → edit → reset, invalid-input cases) and the four-minute demo order are in [docs/demo-script.md](docs/demo-script.md).
+
 ## Repository layout
 
 ```text
