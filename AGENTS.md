@@ -44,7 +44,8 @@ Jika agent memiliki akses MCP Notion saat diminta mengerjakan, mengecek, atau me
 prototype/          app.py (Streamlit), ahp.py (AHP baseline), modul Python lain, dan requirements.txt
 data/               alternatives.csv, criteria.csv, performance.csv, ahp_pairwise.csv
 tests/              test_*.py dan fixtures/expected_rankings.csv (regresi dari paper)
-docs/               model-reference.md
+docs/               model-reference.md, work-plan.md, laporan-audit-role1.md, serah-terima-dataset-role1.md
+tools/              audit_paper_vs_repo.py (audit data/*.csv terhadap naskah paper)
 ```
 
 Status saat ini: `prototype/ahp.py` dan `tests/test_ahp.py` (perhitungan bobot dasar AHP dan rasio konsistensi CR) sudah terimplementasi. `prototype/data.py` dan `tests/test_data.py` (loader CSV default, mask arah kriteria, validasi per sel, reset matriks) sudah terimplementasi. `prototype/app.py` baru menampilkan matriks kinerja default dan selector skenario (`S0–S3`). Preset skenario `S1–S3`, modul `TOPSIS` & `SAW`, serta integrasi penuh ke dashboard belum diimplementasi.

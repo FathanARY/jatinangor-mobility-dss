@@ -44,6 +44,29 @@ Run the automated test suite:
 python -m pytest -v
 ```
 
+### Auditing the data against the paper
+
+`data/*.csv` and `tests/fixtures/expected_rankings.csv` are transcriptions of the
+UTS paper, so they can drift from it silently. `tools/audit_paper_vs_repo.py`
+recomputes every number from the CSVs — AHP weights, CR, all TOPSIS and SAW
+scores across S0–S3, and every rank — and compares them with the values in the
+paper, along with the criterion names, units, directions, and row order:
+
+```sh
+python tools/audit_paper_vs_repo.py
+```
+
+The paper itself lives outside this repository. The script looks for it in a few
+nearby locations; if it cannot find it, pass the path explicitly:
+
+```sh
+python tools/audit_paper_vs_repo.py --paper /path/to/paper-dss-jatinangor-ieee.md
+```
+
+Exit code `0` means the data still matches the paper. Any mismatch prints the
+label, the value found, and the value expected, and exits `1`. Run this after
+editing a CSV under `data/`.
+
 ## Repository layout
 
 ```text
@@ -51,6 +74,7 @@ prototype/          Streamlit app and Python modules
 data/               Alternative and criterion definitions, plus default input matrices
 tests/fixtures/     Expected scores and ranks transcribed from the UTS paper
 docs/               Model assumptions, formulas, validation rules, and team handoffs
+tools/              audit_paper_vs_repo.py: audits the CSVs against the paper
 ```
 
 ## Demo target
