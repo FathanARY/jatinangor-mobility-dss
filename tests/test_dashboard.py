@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
+import prototype.dashboard as dashboard_module
 from prototype.dashboard import (
     MethodRanking,
     build_comparison_chart_rows,
@@ -78,7 +79,10 @@ def test_is_matrix_modified_detects_edits_and_reset() -> None:
     assert is_matrix_modified(reset_performance(), baseline_matrix=paper) is False
 
 
-def test_snapshot_stub_mode_for_s0_and_s1() -> None:
+def test_snapshot_stub_mode_for_s0_and_s1(monkeypatch) -> None:
+    # Mode stub = modul opsional (scenarios, ranking) belum ada. Disimulasikan
+    # agar tes tidak bergantung pada ada/tidaknya file di repo.
+    monkeypatch.setattr(dashboard_module, "_try_import", lambda module_name: None)
     _, _, benefit_mask, paper_matrix = load_reference_data()
 
     snap_s0 = build_dashboard_snapshot(
@@ -110,6 +114,28 @@ def test_snapshot_stub_mode_for_s0_and_s1() -> None:
     assert snap_s1.topsis.top_ids == ("A2",)
     assert f"{snap_s1.topsis.scores[1]:.4f}" == "0.6138"
     assert snap_s1.saw is None
+
+
+def test_snapshot_uses_real_scenarios_module_when_present() -> None:
+    from prototype import scenarios
+
+    _, _, benefit_mask, paper_matrix = load_reference_data()
+    snap = build_dashboard_snapshot(
+        paper_matrix,
+        "S1",
+        benefit_mask,
+        paper_matrix=paper_matrix,
+    )
+
+    assert snap.scenarios_available is True
+    assert snap.weights_is_stub is False
+    assert snap.scenario_ids == scenarios.SCENARIO_IDS
+    assert snap.scenario_labels == scenarios.SCENARIO_LABELS
+    assert np.array_equal(
+        snap.active_weights,
+        scenarios.active_weights("S1", snap.baseline_weights),
+    )
+    assert abs(float(snap.active_weights.sum()) - 1.0) < 1e-12
 
 
 def test_invalid_matrix_hides_results_and_preserves_errors() -> None:

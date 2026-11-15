@@ -69,3 +69,22 @@ Files are read as `utf-8-sig`, so a UTF-8 file carrying a BOM — an Excel "CSV 
 - otherwise every finite cell outside its range is reported, not just the first one.
 
 Either way the result is a `list[str]`, never an exception, so the dashboard can hide rankings whenever it is non-empty.
+
+### Role 2 interface (`prototype/scenarios.py`)
+
+Pure Python with NumPy only; it never imports Streamlit and holds no mutable global state.
+
+| Name | Returns |
+| --- | --- |
+| `SCENARIO_IDS` | `("S0", "S1", "S2", "S3")` |
+| `SCENARIO_LABELS` | `dict[str, str]`, ID → display label (`"S1"` → `"S1 · Biaya"`) |
+| `active_weights(scenario_id, baseline)` | `np.ndarray` of `float`, shape `(7,)`, sum `1.0`, C1–C7 order |
+| `format_cr(cr)` | `str`, for example `"CR 0,0059 (aproksimasi)"` |
+| `scenario_note(scenario_id)` | `str` naming which criteria are fixed and the total of the rest |
+
+Behaviours the dashboard and ranking tests depend on:
+
+- **Functions take the ID, not the label.** `active_weights("S1", ...)` is correct; `"S1 · Biaya"` raises `ValueError`. Labels live only in `SCENARIO_LABELS`.
+- **Every preset starts from the baseline.** The input array is never modified. `S0` returns a copy, so switching S0 → S1 → S2 → S3 → S0 returns identical weights.
+- **No rounding.** Weights keep full precision; rounding to four decimals happens only in `app.py`.
+- **Invalid input raises `ValueError`:** unknown scenario ID, baseline not of shape `(7,)`, or baseline with non-finite or non-positive values.
