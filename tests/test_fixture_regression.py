@@ -141,3 +141,43 @@ def test_engine_matches_paper_fixture(row: dict[str, object]) -> None:
     # Cocok pada 4 desimal; jangan longgarkan toleransi ini (AGENTS.md §5).
     assert round(float(scores[idx]), 4) == pytest.approx(float(row["score"]), abs=1e-9)
     assert int(ranks[idx]) == row["rank"]
+
+
+# --- Target penerimaan (AGENTS.md §7) -----------------------------------------
+
+
+def _top(scores: np.ndarray, ranks: np.ndarray) -> tuple[str, float]:
+    idx = int(np.argmin(ranks))
+    assert int(ranks[idx]) == 1
+    return ALTERNATIVE_IDS[idx], round(float(scores[idx]), 4)
+
+
+def test_acceptance_s0_topsis_puts_a5_first() -> None:
+    assert _top(*_evaluate("TOPSIS", "S0")) == ("A5", 0.8665)
+
+
+def test_acceptance_s1_topsis_puts_a2_first() -> None:
+    assert _top(*_evaluate("TOPSIS", "S1")) == ("A2", 0.6138)
+
+
+def test_acceptance_s1_edit_a5_c6_to_one_puts_a5_first_at_one() -> None:
+    matrix = load_performance()
+    a5, c6 = ALTERNATIVE_IDS.index("A5"), 5
+    assert matrix[a5, c6] == 5
+    matrix[a5, c6] = 1.0
+
+    scores, ranks = _evaluate("TOPSIS", "S1", matrix)
+
+    assert _top(scores, ranks) == ("A5", 1.0)
+    # Edit tidak boleh bocor ke matriks default.
+    assert load_performance()[a5, c6] == 5
+
+
+def test_acceptance_a1_and_a3_swap_between_topsis_and_saw() -> None:
+    # Bukan bug (docs/work-plan.md, Orang 3): TOPSIS menaruh A3 di atas A1,
+    # SAW sebaliknya. Tes ini menjaga penjelasan demo tetap benar.
+    _, topsis_ranks = _evaluate("TOPSIS", "S0")
+    _, saw_ranks = _evaluate("SAW", "S0")
+    a1, a3 = ALTERNATIVE_IDS.index("A1"), ALTERNATIVE_IDS.index("A3")
+    assert (topsis_ranks[a3], topsis_ranks[a1]) == (4, 5)
+    assert (saw_ranks[a1], saw_ranks[a3]) == (4, 5)
