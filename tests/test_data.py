@@ -73,6 +73,27 @@ def test_load_criteria_exposes_names_units_and_directions() -> None:
     assert criteria[6]["direction"] == "benefit"
 
 
+def test_criteria_names_are_transcribed_verbatim_from_the_paper() -> None:
+    # AGENTS.md menyebut data/*.csv sebagai transkripsi Paper UTS, jadi teks
+    # kriteria harus sama persis dengan Tabel III, bukan parafrase. C5 sempat
+    # tertulis "Akses dan keterandalan feeder" sementara paper memakai garis
+    # miring; selisih itu tidak mengubah hitungan tetapi membuat dokumen dan
+    # data tidak lagi bisa dicocokkan baris demi baris.
+    paper_names = {
+        "C1": "Rata-rata tundaan",
+        "C2": "Antrean maksimum",
+        "C3": "Kelayakan berjalan kaki",
+        "C4": "Risiko konflik penyeberangan",
+        "C5": "Akses/keterandalan feeder",
+        "C6": "Beban biaya CAPEX–OPEX",
+        "C7": "Keselarasan antar-lembaga",
+    }
+
+    criteria = load_criteria()
+
+    assert {item["criterion"]: item["name"] for item in criteria} == paper_names
+
+
 def test_benefit_mask_is_derived_from_criteria_csv() -> None:
     mask = load_benefit_mask()
 
@@ -90,7 +111,7 @@ def test_benefit_mask_follows_changed_direction(tmp_path: Path) -> None:
         "C2,Antrean maksimum,meter,cost",
         "C3,Kelayakan berjalan kaki,indeks 0–100,cost",
         "C4,Risiko konflik penyeberangan,skor 1–5,cost",
-        "C5,Akses dan keterandalan feeder,indeks 0–100,benefit",
+        "C5,Akses/keterandalan feeder,indeks 0–100,benefit",
         "C6,Beban biaya CAPEX–OPEX,skor 1–5,cost",
         "C7,Keselarasan antar-lembaga,skor 1–5,benefit",
     ]
@@ -126,7 +147,7 @@ def test_loaders_reject_malformed_csv(tmp_path: Path) -> None:
         "C2,Antrean maksimum,meter,cost\n"
         "C3,Kelayakan berjalan kaki,indeks 0-100,benefit\n"
         "C4,Risiko konflik penyeberangan,skor 1-5,cost\n"
-        "C5,Akses dan keterandalan feeder,indeks 0-100,benefit\n"
+        "C5,Akses/keterandalan feeder,indeks 0-100,benefit\n"
         "C6,Beban biaya CAPEX-OPEX,skor 1-5,cost\n"
         "C7,Keselarasan antar-lembaga,skor 1-5,benefit\n",
         encoding="utf-8",

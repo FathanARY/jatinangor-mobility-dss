@@ -2,7 +2,7 @@
 
 ## Source and scope
 
-The submitted *Paper UTS*, Section IV, defines five mobility intervention packages (Table II), seven criteria (Table III), the AHP pairwise matrix and synthetic performance matrix (Table IV), and comparison results (Tables V–VI). The data files and regression fixture transcribe the values needed for the prototype. A0 describes the status quo and has no performance row. C6 is a 1–5 score for CAPEX–OPEX burden.
+The submitted *Paper UTS*, Section IV, defines five mobility intervention packages (Table II), seven criteria (Table III), the AHP pairwise matrix as an unnumbered equation in Section IV.C, the synthetic performance matrix (Table IV), and comparison results (Tables V–VI). The data files and regression fixture transcribe the values needed for the prototype. A0 describes the status quo and has no performance row. C6 is a 1–5 score for CAPEX–OPEX burden.
 
 ## Input files
 
