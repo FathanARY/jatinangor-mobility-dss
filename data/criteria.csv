@@ -3,6 +3,6 @@ C1,Rata-rata tundaan,detik/kendaraan,cost
 C2,Antrean maksimum,meter,cost
 C3,Kelayakan berjalan kaki,indeks 0–100,benefit
 C4,Risiko konflik penyeberangan,skor 1–5,cost
-C5,Akses dan keterandalan feeder,indeks 0–100,benefit
+C5,Akses/keterandalan feeder,indeks 0–100,benefit
 C6,Beban biaya CAPEX–OPEX,skor 1–5,cost
 C7,Keselarasan antar-lembaga,skor 1–5,benefit
