@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
+from types import ModuleType
 
+import numpy as np
 import pytest
 
-from prototype.data import ALTERNATIVE_IDS
+from prototype.ahp import calculate_ahp
+from prototype.data import ALTERNATIVE_IDS, load_benefit_mask, load_performance
 
 FIXTURE_CSV: Path = Path(__file__).resolve().parent / "fixtures" / "expected_rankings.csv"
 SCENARIO_IDS: tuple[str, ...] = ("S0", "S1", "S2", "S3")
@@ -88,3 +91,53 @@ def test_fixture_ranks_follow_descending_scores(method: str, scenario: str) -> N
 def test_fixture_scores_are_within_unit_interval() -> None:
     for row in FIXTURE_ROWS:
         assert 0.0 <= float(row["score"]) <= 1.0, row
+
+
+# --- Regresi mesin peringkat --------------------------------------------------
+#
+# Kontrak mengikuti docs/work-plan.md bagian 2a:
+#   scenarios.active_weights(scenario_id, baseline) -> np.ndarray (7,)
+#   ranking.topsis_scores / saw_scores(matrix, weights, benefit_mask) -> (5,)
+#   ranking.rank_scores(scores) -> int (5,)
+# Selama modul Role 2/3 belum ada, tes di bawah di-skip, bukan gagal.
+
+
+def _active_weights(scenario: str) -> np.ndarray:
+    baseline = calculate_ahp().weights
+    if scenario == "S0":
+        return baseline
+    scenarios = pytest.importorskip(
+        "prototype.scenarios", reason="prototype/scenarios.py (Role 2) belum ada"
+    )
+    return np.asarray(scenarios.active_weights(scenario, baseline), dtype=float)
+
+
+def _ranking_module() -> ModuleType:
+    return pytest.importorskip(
+        "prototype.ranking", reason="prototype/ranking.py (Role 3) belum ada"
+    )
+
+
+def _evaluate(
+    method: str, scenario: str, matrix: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    ranking = _ranking_module()
+    weights = _active_weights(scenario)
+    perf = load_performance() if matrix is None else matrix
+    score_fn = ranking.topsis_scores if method == "TOPSIS" else ranking.saw_scores
+    scores = np.asarray(score_fn(perf, weights, load_benefit_mask()), dtype=float)
+    ranks = np.asarray(ranking.rank_scores(scores), dtype=int)
+    return scores, ranks
+
+
+@pytest.mark.parametrize(
+    "row",
+    FIXTURE_ROWS,
+    ids=[f"{r['method']}-{r['scenario']}-{r['alternative']}" for r in FIXTURE_ROWS],
+)
+def test_engine_matches_paper_fixture(row: dict[str, object]) -> None:
+    scores, ranks = _evaluate(str(row["method"]), str(row["scenario"]))
+    idx = ALTERNATIVE_IDS.index(str(row["alternative"]))
+    # Cocok pada 4 desimal; jangan longgarkan toleransi ini (AGENTS.md §5).
+    assert round(float(scores[idx]), 4) == pytest.approx(float(row["score"]), abs=1e-9)
+    assert int(ranks[idx]) == row["rank"]
