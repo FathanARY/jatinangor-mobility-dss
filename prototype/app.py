@@ -13,7 +13,6 @@ if str(_REPO_ROOT) not in sys.path:
 
 from prototype.dashboard import (
     CRITERION_RULE_LABELS,
-    SCENARIO_FOCUS_NOTES,
     build_comparison_chart_rows,
     build_criteria_reference_rows,
     build_dashboard_snapshot,
@@ -23,6 +22,7 @@ from prototype.dashboard import (
     format_top_banner,
     format_weight_rows,
     load_reference_data,
+    resolve_scenario_note,
     resolve_scenarios,
 )
 
@@ -153,7 +153,7 @@ def render_dashboard() -> None:
         format_func=lambda sid: snapshot.scenario_labels[sid],
         key="scenario_id",
     )
-    st.caption(SCENARIO_FOCUS_NOTES.get(snapshot.scenario_id, ""))
+    st.caption(resolve_scenario_note(snapshot.scenario_id))
 
     cr_col, scen_col, sum_col = st.columns(3)
     cr_col.metric(

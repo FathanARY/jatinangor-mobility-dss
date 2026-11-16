@@ -26,7 +26,11 @@ def test_app_stub_flow_validation_hide_and_reset() -> None:
     script = """
 import numpy as np
 from streamlit.testing.v1 import AppTest
+import prototype.dashboard as dashboard_module
 from prototype.data import load_performance
+
+# Simulasikan mode stub saat modul opsional (scenarios, ranking) belum tersedia.
+dashboard_module._try_import = lambda _module_name: None
 
 at = AppTest.from_file("prototype/app.py").run()
 assert not at.exception, f"Exception awal: {at.exception}"
@@ -180,5 +184,125 @@ assert any("Peringkat 1 bersama (seri)" in s.value for s in at.success)
 assert any("A1" in s.value and "A5" in s.value for s in at.success)
 assert len(at.get("vega_lite_chart")) == 1
 assert len(at.dataframe) == 6
+"""
+    _run_apptest_script(script)
+
+
+def test_app_live_full_integration_flow() -> None:
+    script = """
+import numpy as np
+from streamlit.testing.v1 import AppTest
+from prototype.data import load_performance
+
+at = AppTest.from_file("prototype/app.py").run()
+assert not at.exception, f"Exception awal: {at.exception}"
+assert not any("Stub" in w.value for w in at.warning)
+assert not any("belum tersedia" in i.value for i in at.info)
+assert at.selectbox[0].value == "S0"
+assert ("CR dasar AHP", "0.0059 (aproksimasi)") in [(m.label, m.value) for m in at.metric]
+assert ("Total bobot aktif", "1.0000") in [(m.label, m.value) for m in at.metric]
+assert any("Data asli paper" in s.value for s in at.success)
+assert any("A5" in i.value and "0.8665" in i.value for i in at.info)
+assert any("A5" in i.value and "0.9639" in i.value for i in at.info)
+assert len(at.get("vega_lite_chart")) == 1
+assert len(at.dataframe) == 6
+
+# Cek perpindahan skenario S0 -> S1 -> S2 -> S3 -> S0
+at.selectbox[0].set_value("S1").run()
+assert not at.exception
+assert any("A2" in i.value and "0.6138" in i.value for i in at.info)
+assert len(at.dataframe) == 6
+
+at.selectbox[0].set_value("S2").run()
+assert not at.exception
+assert any("A5" in i.value and "0.8939" in i.value for i in at.info)
+
+at.selectbox[0].set_value("S3").run()
+assert not at.exception
+assert any("A5" in i.value and "0.8976" in i.value for i in at.info)
+
+at.selectbox[0].set_value("S0").run()
+assert not at.exception
+assert any("A5" in i.value and "0.8665" in i.value for i in at.info)
+
+# Kembali ke S1 lalu uji input tidak valid & kolom C3 nol semua -> hasil disembunyikan
+at.selectbox[0].set_value("S1").run()
+at.session_state["performance_editor_0"] = {
+    "edited_rows": {1: {"C4": 7.0}},
+    "added_rows": [],
+    "deleted_rows": [],
+}
+at.run()
+assert not at.exception
+assert len(at.error) == 1
+assert "A2, C4" in at.error[0].value
+assert len(at.get("vega_lite_chart")) == 0
+assert len(at.dataframe) == 4
+
+at.session_state["performance_editor_0"] = {
+    "edited_rows": {0: {"C1": None}},
+    "added_rows": [],
+    "deleted_rows": [],
+}
+at.run()
+assert not at.exception
+assert len(at.error) == 1
+assert "A1, C1" in at.error[0].value
+assert len(at.get("vega_lite_chart")) == 0
+assert len(at.dataframe) == 4
+
+at.session_state["performance_editor_0"] = {
+    "edited_rows": {row_idx: {"C3": 0.0} for row_idx in range(5)},
+    "added_rows": [],
+    "deleted_rows": [],
+}
+at.run()
+assert not at.exception
+assert len(at.error) == 1
+assert "C3" in at.error[0].value
+assert len(at.get("vega_lite_chart")) == 0
+assert len(at.dataframe) == 4
+
+# Uji target sensitivitas di S1: ubah A5/C6 dari 5 ke 1 -> A5 peringkat 1 (1.0000)
+at.session_state["performance_editor_0"] = {
+    "edited_rows": {4: {"C6": 1.0}},
+    "added_rows": [],
+    "deleted_rows": [],
+}
+at.run()
+assert not at.exception
+assert len(at.error) == 0
+assert any("Simulasi hasil edit" in w.value for w in at.warning)
+assert any("A5" in i.value and "1.0000" in i.value for i in at.info)
+assert len(at.get("vega_lite_chart")) == 1
+assert len(at.dataframe) == 6
+
+# Uji tampilan seri peringkat 1 tanpa mock (semua 5 baris disamakan dengan baris A1)
+paper = load_performance()
+row_a1 = {f"C{c + 1}": float(paper[0, c]) for c in range(7)}
+at.session_state["performance_editor_0"] = {
+    "edited_rows": {row_idx: dict(row_a1) for row_idx in range(1, 5)},
+    "added_rows": [],
+    "deleted_rows": [],
+}
+at.run()
+assert not at.exception
+assert len(at.error) == 0
+assert any("Peringkat 1 bersama (seri)" in s.value and "0.5000" in s.value for s in at.success)
+assert any("Peringkat 1 bersama (seri)" in s.value and "1.0000" in s.value for s in at.success)
+
+# Reset memulihkan matriks paper & skenario S0
+at.button(key="reset_button").click().run()
+assert not at.exception
+assert at.selectbox[0].value == "S0"
+assert any("Data asli paper" in s.value for s in at.success)
+assert len(at.error) == 0
+assert any("A5" in i.value and "0.8665" in i.value for i in at.info)
+assert any("A5" in i.value and "0.9639" in i.value for i in at.info)
+assert len(at.get("vega_lite_chart")) == 1
+assert len(at.dataframe) == 6
+editor_df = at.data_editor[0].value
+actual = editor_df[["C1", "C2", "C3", "C4", "C5", "C6", "C7"]].to_numpy(dtype=float)
+assert np.array_equal(actual, paper)
 """
     _run_apptest_script(script)
