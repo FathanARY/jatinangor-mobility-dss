@@ -44,7 +44,8 @@ Jika agent memiliki akses MCP Notion saat diminta mengerjakan, mengecek, atau me
 prototype/          app.py (Streamlit), ahp.py (AHP baseline), modul Python lain, dan requirements.txt
 data/               alternatives.csv, criteria.csv, performance.csv, ahp_pairwise.csv
 tests/              test_*.py dan fixtures/expected_rankings.csv (regresi dari paper)
-docs/               model-reference.md, work-plan.md, laporan-audit-role1.md, serah-terima-dataset-role1.md
+docs/               model-reference.md, work-plan.md, ringkasan-proyek-dan-role1.md,
+                    panduan-data-nyata.md, laporan-audit-role1.md, serah-terima-dataset-role1.md
 tools/              audit_paper_vs_repo.py (audit data/*.csv terhadap naskah paper)
 ```
 
