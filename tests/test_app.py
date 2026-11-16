@@ -202,15 +202,18 @@ assert at.selectbox[0].value == "S0"
 assert ("CR dasar AHP", "0.0059 (aproksimasi)") in [(m.label, m.value) for m in at.metric]
 assert ("Total bobot aktif", "1.0000") in [(m.label, m.value) for m in at.metric]
 assert any("Data asli paper" in s.value for s in at.success)
-assert any("A5" in i.value and "0.8665" in i.value for i in at.info)
-assert any("A5" in i.value and "0.9639" in i.value for i in at.info)
+a5_label = "Gabungan empat paket (A1–A4)"
+editor = at.data_editor[0].value.set_index("Alternatif")
+assert editor.loc["A5", "Paket"] == a5_label
+assert any(a5_label in i.value and "0.8665" in i.value for i in at.info)
+assert any(a5_label in i.value and "0.9639" in i.value for i in at.info)
 assert len(at.get("vega_lite_chart")) == 1
 assert len(at.dataframe) == 6
 
 # Cek perpindahan skenario S0 -> S1 -> S2 -> S3 -> S0
 at.selectbox[0].set_value("S1").run()
 assert not at.exception
-assert any("A2" in i.value and "0.6138" in i.value for i in at.info)
+assert any("Trotoar dan tempat menyeberang" in i.value and "0.6138" in i.value for i in at.info)
 assert len(at.dataframe) == 6
 
 at.selectbox[0].set_value("S2").run()

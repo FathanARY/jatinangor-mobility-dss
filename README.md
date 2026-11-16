@@ -55,6 +55,6 @@ docs/               Model assumptions, formulas, validation rules, and team hand
 
 ## Demo target
 
-With the paper's synthetic performance matrix, the integrated package (A5) ranks first in the baseline TOPSIS scenario with a score of **0.8665**. Raising the priority of implementation cost puts inclusive sidewalks and crossings (A2) first at **0.6138**. The scores illustrate the model's sensitivity to weights. Field observations and validated local scoring would be needed to use the model for a corridor decision.
+With the paper's synthetic performance matrix, A5 (**Gabungan empat paket (A1–A4)** in the dashboard) ranks first in the baseline TOPSIS scenario with a score of **0.8665**. A5 combines the four proposals in stages. Raising the priority of implementation cost puts A2 (**Trotoar dan tempat menyeberang**) first at **0.6138**. The scores illustrate the model's sensitivity to weights. Field observations and validated local scoring would be needed to use the model for a corridor decision.
 
 Start with the [implementation reference](docs/model-reference.md) for data formats, module boundaries, and acceptance targets. [Work plan](docs/work-plan.md) maps the five roles onto concrete task IDs and shows which six handoffs actually require waiting.

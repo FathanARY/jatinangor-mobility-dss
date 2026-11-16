@@ -49,7 +49,7 @@ def _build_editor_column_config(criteria: list[dict[str, str]]) -> dict[str, obj
             width="small",
         ),
         "Paket": st.column_config.TextColumn(
-            "Paket Intervensi",
+            "Pilihan perbaikan",
             disabled=True,
             width="medium",
         ),
@@ -69,7 +69,7 @@ def render_dashboard() -> None:
     st.set_page_config(page_title="DSS Mobilitas Jatinangor", layout="wide")
     st.title("DSS Mobilitas Jatinangor")
     st.caption(
-        "Dashboard lokal untuk membandingkan lima paket intervensi mobilitas (A1–A5) "
+        "Dashboard lokal untuk membandingkan lima pilihan perbaikan transportasi (A1–A5) "
         "pada tujuh kriteria (C1–C7). Matriks kinerja default bersifat sintetis dari "
         "Tabel IV Paper UTS; hasil merupakan ilustrasi sensitivitas model, bukan "
         "rekomendasi kebijakan atau bukti lapangan."
@@ -85,8 +85,8 @@ def render_dashboard() -> None:
     with info_col:
         st.caption(
             "Hanya 35 sel nilai kinerja (C1–C7 untuk A1–A5) yang dapat diubah. "
-            "Kode alternatif, nama paket, dan jumlah baris terkunci. A0 adalah "
-            "status quo konseptual dan tidak memiliki baris kinerja pada matriks."
+            "Kode alternatif, nama paket, dan jumlah baris terkunci. A0 menggambarkan "
+            "kondisi sekarang dan tidak memiliki nilai kinerja di tabel ini."
         )
     with action_col:
         st.button(
@@ -121,7 +121,7 @@ def render_dashboard() -> None:
     else:
         st.success("Status data: Data asli paper (Tabel IV).")
 
-    with st.expander("Kamus kriteria (C1–C7) dan paket intervensi (A0, A1–A5)"):
+    with st.expander("Arti kriteria (C1–C7) dan pilihan perbaikan (A0–A5)"):
         st.dataframe(
             build_criteria_reference_rows(criteria),
             hide_index=True,
@@ -139,8 +139,8 @@ def render_dashboard() -> None:
             0,
             {
                 "Alternatif": "A0",
-                "Paket": "Status quo (konseptual)",
-                "Deskripsi": "Kondisi eksisting sebagai pembanding konseptual; tidak memiliki baris kinerja.",
+                "Paket": "Kondisi sekarang",
+                "Deskripsi": "Gambaran kondisi saat ini. Belum ada nilai kinerja untuk ikut diperingkat.",
             },
         )
         st.dataframe(alt_rows, hide_index=True, width="stretch")
