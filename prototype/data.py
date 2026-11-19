@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import csv
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import numpy as np
 
@@ -165,7 +165,11 @@ def load_criteria(csv_path: Path | str = DEFAULT_CRITERIA_CSV) -> list[dict[str,
     return criteria
 
 
-def benefit_mask_from_criteria(criteria: Sequence[dict[str, str]]) -> np.ndarray:
+def benefit_mask_from_criteria(
+    criteria: Sequence[dict[str, str]],
+    *,
+    allow_dynamic: bool = False,
+) -> np.ndarray:
     """Turunkan mask boolean kriteria benefit dari daftar definisi kriteria.
 
     Nilai ``True`` menandai kriteria benefit, ``False`` menandai cost. Arah
@@ -177,7 +181,12 @@ def benefit_mask_from_criteria(criteria: Sequence[dict[str, str]]) -> np.ndarray
     menghasilkan peringkat yang salah tanpa pesan apa pun, jadi jalur ini
     sengaja dibuat ketat.
     """
-    if len(criteria) != len(CRITERIA_IDS):
+    if allow_dynamic:
+        if len(criteria) < len(CRITERIA_IDS):
+            raise ValueError(
+                f"Jumlah kriteria minimal {len(CRITERIA_IDS)}, diterima {len(criteria)}."
+            )
+    elif len(criteria) != len(CRITERIA_IDS):
         raise ValueError(
             f"Jumlah kriteria harus {len(CRITERIA_IDS)}, diterima {len(criteria)}."
         )
@@ -270,8 +279,65 @@ _CRITERION_RULES: dict[str, tuple[str, float | None, float | None]] = {
     "C7": ("range", 1.0, 5.0),
 }
 
+#: Preset aturan validasi untuk kriteria kustom (C8+).
+CUSTOM_RULE_SPECS: dict[str, tuple[str, float | None, float | None]] = {
+    "range_1_5": ("range", 1.0, 5.0),
+    "positive": ("positive", None, None),
+    "range_0_100": ("range", 0.0, 100.0),
+}
+
+#: Label aturan validasi kriteria kustom untuk tampilan UI.
+CUSTOM_RULE_LABELS: dict[str, str] = {
+    "range_1_5": "1–5 (boleh pecahan)",
+    "positive": "> 0",
+    "range_0_100": "0–100 (minimal satu > 0)",
+}
+
+#: Nilai awal default yang valid untuk kriteria kustom sesuai tipe rentangnya.
+CUSTOM_RULE_DEFAULTS: dict[str, float] = {
+    "range_1_5": 3.0,
+    "positive": 10.0,
+    "range_0_100": 50.0,
+}
+
 #: Kriteria yang harus memiliki minimal satu nilai positif pada kolomnya.
 _REQUIRE_POSITIVE_COLUMN: frozenset[str] = frozenset({"C3", "C5"})
+
+
+def rule_spec_for_kind(rule_kind: str) -> tuple[str, float | None, float | None]:
+    """Kembalikan spesifikasi aturan validasi dari nama preset aturan kriteria kustom."""
+    if rule_kind not in CUSTOM_RULE_SPECS:
+        valid = ", ".join(CUSTOM_RULE_SPECS)
+        raise ValueError(
+            f"Aturan validasi kriteria kustom tidak dikenal: {rule_kind!r}. Pilihan: {valid}."
+        )
+    return CUSTOM_RULE_SPECS[rule_kind]
+
+
+def validate_custom_criterion_definition(
+    *,
+    name: str,
+    unit: str,
+    direction: str,
+    rule_kind: str,
+) -> list[str]:
+    """Validasi metadata kriteria tambahan sebelum dimasukkan ke model."""
+    errors: list[str] = []
+    if not str(name).strip():
+        errors.append("Nama kriteria tambahan wajib diisi.")
+    if not str(unit).strip():
+        errors.append("Satuan kriteria tambahan wajib diisi.")
+    normalized_direction = str(direction).strip().lower()
+    if normalized_direction not in _VALID_DIRECTIONS:
+        errors.append("Arah kriteria tambahan harus 'benefit' atau 'cost'.")
+    if rule_kind not in CUSTOM_RULE_SPECS:
+        errors.append(f"Aturan rentang '{rule_kind}' tidak dikenal.")
+    elif normalized_direction == "cost" and rule_kind == "range_0_100":
+        errors.append(
+            "Kriteria berarah 'cost' tidak dapat menggunakan rentang 0–100 karena "
+            "normalisasi SAW cost (min / nilai) melarang nilai 0. Pilih '1–5' atau '> 0'."
+        )
+    return errors
 
 
 def validate_performance(
@@ -279,8 +345,10 @@ def validate_performance(
     *,
     alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
     criteria_ids: Sequence[str] = CRITERIA_IDS,
+    custom_rules: Mapping[str, tuple[str, float | None, float | None]] | None = None,
+    require_positive_columns: Sequence[str] = (),
 ) -> list[str]:
-    """Periksa matriks kinerja 5x7 dan kembalikan daftar pesan kesalahan.
+    """Periksa matriks kinerja 5xn dan kembalikan daftar pesan kesalahan.
 
     Daftar kosong berarti matriks valid. Setiap pesan menyebut sel atau
     kriteria yang bermasalah agar pengguna dapat langsung memperbaikinya.
@@ -291,7 +359,8 @@ def validate_performance(
     - C1 dan C2 harus lebih besar dari nol karena SAW memakainya sebagai pembagi;
     - C3 dan C5 berada pada rentang 0-100 dan masing-masing minimal satu nilai
       positif, sebab nilai nol pada seluruh kolom membuat penyebut SAW nol;
-    - C4, C6, dan C7 berada pada rentang 1-5 dan menerima nilai pecahan.
+    - C4, C6, dan C7 berada pada rentang 1-5 dan menerima nilai pecahan;
+    - kriteria kustom (C8+) mengikuti aturan yang diteruskan melalui ``custom_rules``.
 
     Sel yang tidak hingga (NaN atau tak hingga) dilaporkan lebih dulu dan
     menggugurkan pemeriksaan rentang, karena membandingkan NaN dengan batas
@@ -306,7 +375,12 @@ def validate_performance(
         "dengan angka nyata pada setiap sel."
     )
 
-    unknown = [criterion for criterion in criteria_ids if criterion not in _CRITERION_RULES]
+    rules = dict(_CRITERION_RULES)
+    if custom_rules:
+        rules.update(custom_rules)
+    require_positive = _REQUIRE_POSITIVE_COLUMN | frozenset(require_positive_columns)
+
+    unknown = [criterion for criterion in criteria_ids if criterion not in rules]
     if unknown:
         raise ValueError(
             f"Aturan validasi belum tersedia untuk kriteria: {', '.join(unknown)}."
@@ -357,7 +431,7 @@ def validate_performance(
 
     for column_index, criterion_id in enumerate(criteria_ids):
         column = values[:, column_index]
-        kind, low, high = _CRITERION_RULES[criterion_id]
+        kind, low, high = rules[criterion_id]
 
         if kind == "positive":
             for row_index, alternative_id in enumerate(alternative_ids):
@@ -378,7 +452,7 @@ def validate_performance(
                     f"(diterima {_format_number(value)})."
                 )
 
-        if criterion_id in _REQUIRE_POSITIVE_COLUMN and column.max() <= 0.0:
+        if criterion_id in require_positive and column.max() <= 0.0:
             errors.append(
                 f"{criterion_id} harus memiliki minimal satu nilai positif."
             )
@@ -400,6 +474,9 @@ def reset_performance(
 __all__ = [
     "ALTERNATIVE_IDS",
     "CRITERIA_IDS",
+    "CUSTOM_RULE_DEFAULTS",
+    "CUSTOM_RULE_LABELS",
+    "CUSTOM_RULE_SPECS",
     "DATA_DIR",
     "DEFAULT_ALTERNATIVES_CSV",
     "DEFAULT_CRITERIA_CSV",
@@ -410,5 +487,7 @@ __all__ = [
     "load_criteria",
     "load_performance",
     "reset_performance",
+    "rule_spec_for_kind",
+    "validate_custom_criterion_definition",
     "validate_performance",
 ]

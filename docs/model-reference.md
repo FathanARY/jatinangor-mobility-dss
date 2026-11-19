@@ -87,4 +87,24 @@ Behaviours the dashboard and ranking tests depend on:
 - **Functions take the ID, not the label.** `active_weights("S1", ...)` is correct; `"S1 · Biaya"` raises `ValueError`. Labels live only in `SCENARIO_LABELS`.
 - **Every preset starts from the baseline.** The input array is never modified. `S0` returns a copy, so switching S0 → S1 → S2 → S3 → S0 returns identical weights.
 - **No rounding.** Weights keep full precision; rounding to four decimals happens only in `app.py`.
-- **Invalid input raises `ValueError`:** unknown scenario ID, baseline not of shape `(7,)`, or baseline with non-finite or non-positive values.
+- **Invalid input raises `ValueError`:** unknown scenario ID, baseline not of shape `(7,)` (or `(len(criteria_ids),)` when extended criteria IDs are explicitly supplied), or baseline with non-finite or non-positive values.
+
+## Dynamic custom criteria (extended AHP $n \times n$)
+
+To support exploratory sensitivity analysis beyond the seven paper criteria (`C1–C7`), the dashboard optionally accepts custom criteria (`C8–C15`, up to $n = 15$ total criteria) while preserving the `7 × 7` paper baseline unchanged whenever no custom criteria are active or after clicking **Reset**.
+
+1. **Custom criterion definition.** Each custom criterion specifies a non-empty `name`, `unit`, `direction` (`benefit` or `cost`), and a validation rule preset (`range_1_5`: 1–5 fractional allowed; `positive`: > 0; or `range_0_100`: 0–100 with at least one positive value). A `cost` criterion may not use `range_0_100` because SAW cost normalization (`min / value`) forbids zero.
+2. **Extended AHP pairwise matrix.** The upper-left `7 × 7` block always comes verbatim from `data/ahp_pairwise.csv` (keeping `0.333` as supplied). Each added criterion supplies positive Saaty ratios against all prior criteria; reciprocal entries are computed automatically as `1 / ratio` with `1.0` on the diagonal. Weights and approximate `lambda_max` use the same column-normalization and row-average method at full float precision, with Saaty's Random Index table `RI(n)` (`7 → 1.32`, `8 → 1.41`, `9 → 1.45`, `10 → 1.49`, `11 → 1.51`, `12 → 1.48`, `13 → 1.56`, `14 → 1.57`, `15 → 1.59`). If `CR >= 0.10`, the dashboard displays an inconsistency warning while keeping rankings visible for interactive tuning; invalid performance cells still hide all outputs.
+3. **Extended scenario weights (`S0–S3`).** Passing `criteria_ids` (`C1–C7` followed by custom IDs) to `scenarios.active_weights()` keeps the scenario's fixed weights exact (`S1`: `C6 = 0.25`, `C7 = 0.05`; `S2`: `C1 = 0.40`; `S3`: `C3 = 0.30`, `C4 = 0.30`) and scales all remaining criteria — including `C8+` — proportionally to the scenario's remaining total (`0.70`, `0.60`, `0.40`) so weights always sum to `1.0`.
+4. **Extended ranking (`5 × n`).** `prototype/ranking.py` accepts any `5 × n` ($n \ge 1$) matrix paired with length-`n` weights and boolean `benefit_mask`, preserving exact behavior for `5 × 7`.
+
+## Conceptual spatial corridor map (`prototype/spatial.py`)
+
+Two supplementary UTF-8 CSV files map the five paper intervention packages (`A1–A5`) onto conceptual transfer nodes and movement flows along the Jatinangor higher-education corridor without altering any paper CSV:
+
+| File | Structure | Used by |
+| --- | --- | --- |
+| `data/corridor_nodes.csv` | Twelve actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Angkot IPDN, IPDN B, IPDN A, IKOPIN, Halte ITB, Toserba Griya, Jatos, Unpad, Arnes Shuttle, Lintas Shuttle, Bhisa Shuttle, Gerlam Unpad) tagged by transport mode (`Bus`, `Angkot`, `Bus & Angkot`, `Shuttle Bus`) | `prototype/spatial.py` and PyDeck map |
+| `data/corridor_transfers.csv` | Directional transfer segments and actions keyed by `alternative` (`A1–A5`), `from_node`, and `to_node` | `prototype/spatial.py` and PyDeck map |
+
+`prototype/spatial.py` is pure Python (no Streamlit or PyDeck imports). It translates the active TOPSIS ranking into highlighted recommendation nodes and transfer arcs (including rank-1 tie unions, mode filtering across `Bus`/`Angkot`/`Shuttle Bus`, and optional package previews). While stop coordinates reflect actual Jatinangor transit stop locations supplied by the team, package-to-transfer mappings remain **conceptual sensitivity illustrations** rather than field traffic surveys, and all spatial outputs are hidden automatically whenever matrix validation fails.

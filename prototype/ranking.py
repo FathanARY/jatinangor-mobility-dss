@@ -17,11 +17,11 @@ RANK_TOLERANCE = 1e-12
 
 
 def _as_performance_matrix(matrix: np.ndarray | Sequence[Sequence[float]]) -> np.ndarray:
-    """Validasi dan salin matriks kinerja berukuran 5x7."""
+    """Validasi dan salin matriks kinerja berukuran 5xn (n >= 1)."""
     try:
         original = np.asarray(matrix)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Matriks kinerja harus berupa matriks numerik berukuran 5x7.") from exc
+        raise ValueError("Matriks kinerja harus berupa matriks numerik berukuran 5xn.") from exc
 
     if original.dtype.kind == "c":
         raise ValueError("Matriks kinerja harus berisi angka nyata, bukan bilangan kompleks.")
@@ -31,9 +31,9 @@ def _as_performance_matrix(matrix: np.ndarray | Sequence[Sequence[float]]) -> np
     except (TypeError, ValueError) as exc:
         raise ValueError("Matriks kinerja harus berisi angka numerik.") from exc
 
-    if values.shape != MATRIX_SHAPE:
+    if values.ndim != 2 or values.shape[0] != len(ALTERNATIVE_IDS) or values.shape[1] < 1:
         raise ValueError(
-            f"Matriks kinerja harus berukuran {MATRIX_SHAPE[0]}x{MATRIX_SHAPE[1]}, "
+            f"Matriks kinerja harus berukuran {len(ALTERNATIVE_IDS)}xn (n >= 1), "
             f"diterima {values.shape}."
         )
     if not np.isfinite(values).all():
@@ -42,12 +42,16 @@ def _as_performance_matrix(matrix: np.ndarray | Sequence[Sequence[float]]) -> np
     return values
 
 
-def _as_weights(weights: np.ndarray | Sequence[float]) -> np.ndarray:
-    """Validasi dan salin bobot untuk tujuh kriteria."""
+def _as_weights(
+    weights: np.ndarray | Sequence[float],
+    *,
+    expected_count: int = CRITERIA_COUNT,
+) -> np.ndarray:
+    """Validasi dan salin vektor bobot untuk n kriteria."""
     try:
         original = np.asarray(weights)
     except (TypeError, ValueError) as exc:
-        raise ValueError("Bobot harus berupa tujuh angka numerik.") from exc
+        raise ValueError(f"Bobot harus berupa {expected_count} angka numerik.") from exc
 
     if original.dtype.kind == "c":
         raise ValueError("Bobot harus berupa angka nyata, bukan bilangan kompleks.")
@@ -57,8 +61,10 @@ def _as_weights(weights: np.ndarray | Sequence[float]) -> np.ndarray:
     except (TypeError, ValueError) as exc:
         raise ValueError("Bobot harus berupa angka numerik.") from exc
 
-    if values.shape != (CRITERIA_COUNT,):
-        raise ValueError(f"Bobot harus memiliki bentuk ({CRITERIA_COUNT},), diterima {values.shape}.")
+    if values.shape != (expected_count,):
+        raise ValueError(
+            f"Bobot harus memiliki bentuk ({expected_count},), diterima {values.shape}."
+        )
     if not np.isfinite(values).all():
         raise ValueError("Bobot harus berupa angka finite.")
     if np.any(values < 0.0) or not np.any(values > 0.0):
@@ -69,12 +75,16 @@ def _as_weights(weights: np.ndarray | Sequence[float]) -> np.ndarray:
     return values
 
 
-def _as_benefit_mask(benefit_mask: np.ndarray | Sequence[bool]) -> np.ndarray:
+def _as_benefit_mask(
+    benefit_mask: np.ndarray | Sequence[bool],
+    *,
+    expected_count: int = CRITERIA_COUNT,
+) -> np.ndarray:
     """Validasi mask arah kriteria; True berarti benefit dan False berarti cost."""
     mask = np.asarray(benefit_mask)
-    if mask.shape != (CRITERIA_COUNT,):
+    if mask.shape != (expected_count,):
         raise ValueError(
-            f"Mask benefit/cost harus memiliki bentuk ({CRITERIA_COUNT},), diterima {mask.shape}."
+            f"Mask benefit/cost harus memiliki bentuk ({expected_count},), diterima {mask.shape}."
         )
     if mask.dtype.kind != "b":
         raise ValueError("Mask arah kriteria harus berisi nilai boolean dari Role 1.")
@@ -86,19 +96,20 @@ def topsis_scores(
     weights: np.ndarray | Sequence[float],
     benefit_mask: np.ndarray | Sequence[bool],
 ) -> np.ndarray:
-    """Hitung skor preferensi TOPSIS untuk alternatif A1-A5.
+    """Hitung skor preferensi TOPSIS untuk alternatif A1-A5 pada n kriteria.
 
     Args:
-        matrix: Matriks kinerja dengan bentuk 5x7 (A1-A5, C1-C7).
-        weights: Bobot aktif dari Role 2 dengan bentuk (7,).
-        benefit_mask: Mask boolean dari Role 1; True=benefit dan False=cost.
+        matrix: Matriks kinerja dengan bentuk 5xn (A1-A5, C1-Cn).
+        weights: Bobot aktif dari Role 2 dengan bentuk (n,).
+        benefit_mask: Mask boolean dari Role 1 dengan bentuk (n,); True=benefit, False=cost.
 
     Returns:
         NumPy array skor TOPSIS berukuran (5,), urut A1-A5.
     """
     values = _as_performance_matrix(matrix)
-    active_weights = _as_weights(weights)
-    is_benefit = _as_benefit_mask(benefit_mask)
+    criteria_count = values.shape[1]
+    active_weights = _as_weights(weights, expected_count=criteria_count)
+    is_benefit = _as_benefit_mask(benefit_mask, expected_count=criteria_count)
 
     # Normalisasi vektor per kolom. Kolom bernorma nol dibiarkan nol agar
     # tidak terjadi pembagian nol pada matriks yang seluruh nilainya identik nol.
@@ -132,31 +143,44 @@ def saw_scores(
     matrix: np.ndarray | Sequence[Sequence[float]],
     weights: np.ndarray | Sequence[float],
     benefit_mask: np.ndarray | Sequence[bool],
+    *,
+    criteria_ids: Sequence[str] | None = None,
 ) -> np.ndarray:
-    """Hitung skor SAW untuk alternatif A1-A5.
+    """Hitung skor SAW untuk alternatif A1-A5 pada n kriteria.
 
     Benefit dinormalisasi dengan nilai/maksimum kolom, sedangkan cost dengan
     minimum kolom/nilai. Fungsi mengembalikan lima skor dalam urutan A1-A5.
     """
     values = _as_performance_matrix(matrix)
-    active_weights = _as_weights(weights)
-    is_benefit = _as_benefit_mask(benefit_mask)
+    criteria_count = values.shape[1]
+    active_weights = _as_weights(weights, expected_count=criteria_count)
+    is_benefit = _as_benefit_mask(benefit_mask, expected_count=criteria_count)
+
+    if criteria_ids is None:
+        labels = tuple(f"C{idx + 1}" for idx in range(criteria_count))
+    else:
+        labels = tuple(str(cid) for cid in criteria_ids)
+        if len(labels) != criteria_count:
+            raise ValueError(
+                f"Jumlah ID kriteria ({len(labels)}) harus sama dengan jumlah kolom ({criteria_count})."
+            )
 
     normalized = np.empty_like(values, dtype=float)
 
-    for column_index in range(CRITERIA_COUNT):
+    for column_index in range(criteria_count):
         column = values[:, column_index]
+        criterion_label = labels[column_index]
         if is_benefit[column_index]:
             denominator = float(np.max(column))
             if denominator <= 0.0:
                 raise ValueError(
-                    f"Kriteria C{column_index + 1} benefit harus memiliki nilai maksimum positif."
+                    f"Kriteria {criterion_label} benefit harus memiliki nilai maksimum positif."
                 )
             normalized[:, column_index] = column / denominator
         else:
             if np.any(column <= 0.0):
                 raise ValueError(
-                    f"Kriteria C{column_index + 1} cost harus memiliki seluruh nilai lebih besar dari 0."
+                    f"Kriteria {criterion_label} cost harus memiliki seluruh nilai lebih besar dari 0."
                 )
             denominator = float(np.min(column))
             normalized[:, column_index] = denominator / column

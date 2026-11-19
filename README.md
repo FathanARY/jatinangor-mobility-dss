@@ -2,7 +2,7 @@
 
 An academic project for comparing five mobility interventions along the Jatinangor higher-education corridor. The planned local dashboard uses AHP to weight seven criteria, TOPSIS to rank the alternatives, and SAW to compare rankings across methods.
 
-This repository contains the Streamlit dashboard, data loader and validation (`prototype/data.py`), baseline AHP calculation (`prototype/ahp.py`), scenario weight presets (`prototype/scenarios.py`), TOPSIS and SAW ranking (`prototype/ranking.py`), dashboard integration/adapter logic (`prototype/dashboard.py`, `prototype/app.py`), synthetic inputs, paper-based regression fixtures, and implementation notes for the five-person team.
+This repository contains the Streamlit dashboard, data loader and validation (`prototype/data.py`), baseline and extended $n \times n$ AHP calculation (`prototype/ahp.py`), scenario weight presets (`prototype/scenarios.py`), TOPSIS and SAW ranking (`prototype/ranking.py`), conceptual corridor spatial mapping (`prototype/spatial.py`), dashboard integration/adapter logic (`prototype/dashboard.py`, `prototype/app.py`), synthetic inputs, conceptual Jatinangor corridor node/transfer CSVs, paper-based regression fixtures, and implementation notes for the five-person team.
 
 ## Setup and run locally
 
@@ -36,7 +36,13 @@ Open the dashboard with one command (from an activated `.venv`, or prefix with `
 python -m streamlit run prototype/app.py
 ```
 
-Open `http://localhost:8501` if your browser does not open automatically. The dashboard integrates `prototype/data.py`, `prototype/ahp.py`, `prototype/scenarios.py`, and `prototype/ranking.py` to provide the fixed 5 × 7 performance matrix editor (35 editable cells), per-cell validation with hidden results when invalid, AHP baseline weights and approximate CR, S0–S3 scenario selection, live TOPSIS and SAW ranking tables with tie handling, S0 vs active comparison chart computed on the displayed matrix, and reset to the paper matrix and S0.
+Open `http://localhost:8501` if your browser does not open automatically. The dashboard integrates `prototype/data.py`, `prototype/ahp.py`, `prototype/scenarios.py`, `prototype/ranking.py`, and `prototype/spatial.py` (rendered with pinned `pydeck==0.9.3` on Carto road tiles, requiring no Mapbox API key) to provide:
+
+- the 5 × 7 default paper performance matrix editor (35 editable cells) plus optional **custom criteria (`C8–C15`)** with extended $n \times n$ AHP Saaty pairwise comparisons and automatic `RI(n)` consistency ratio calculation;
+- per-cell validation with hidden rankings, charts, and map whenever any input cell is invalid;
+- `S0–S3` scenario presets (automatically scaling custom criteria proportionally alongside non-fixed baseline criteria);
+- live TOPSIS and SAW ranking tables with tie handling and S0 vs active comparison chart computed on the displayed matrix;
+- an interactive **Jatinangor Corridor Transfer Recommendation Map** plotting 12 actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Bus Trans Metro Pasundan, Angkot, and Shuttle Bus — Arnes, Lintas, Bhisa) with mode filtering and highlighted transfer arcs for the winning TOPSIS package (updating live across scenarios, cell edits, and custom criteria), plus clickable node inspection and one-click reset to the paper matrix and `S0`.
 
 Run the automated test suite:
 
@@ -47,8 +53,8 @@ python -m pytest -v
 ## Repository layout
 
 ```text
-prototype/          Streamlit app and Python modules
-data/               Alternative and criterion definitions, plus default input matrices
+prototype/          Streamlit app and pure-Python modules (data, ahp, scenarios, ranking, spatial, dashboard)
+data/               Paper definitions/matrices plus conceptual Jatinangor corridor nodes & transfers CSVs
 tests/fixtures/     Expected scores and ranks transcribed from the UTS paper
 docs/               Model assumptions, formulas, validation rules, and team handoffs
 ```

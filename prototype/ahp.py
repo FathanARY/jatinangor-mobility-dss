@@ -8,6 +8,24 @@ import numpy as np
 
 CRITERIA_IDS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 RI_7: float = 1.32
+SAATY_RI: dict[int, float] = {
+    1: 0.0,
+    2: 0.0,
+    3: 0.58,
+    4: 0.90,
+    5: 1.12,
+    6: 1.24,
+    7: 1.32,
+    8: 1.41,
+    9: 1.45,
+    10: 1.49,
+    11: 1.51,
+    12: 1.48,
+    13: 1.56,
+    14: 1.57,
+    15: 1.59,
+}
+MAX_CRITERIA: int = 15
 DEFAULT_PAIRWISE_CSV: Path = Path(__file__).resolve().parents[1] / "data" / "ahp_pairwise.csv"
 
 
@@ -242,6 +260,137 @@ def calculate_ahp(
     )
 
 
+def get_random_index(n: int) -> float:
+    """Kembalikan Random Index (RI) Saaty untuk matriks AHP berukuran ``n x n`` (3 <= n <= 15)."""
+    if not isinstance(n, int) or isinstance(n, bool) or n not in SAATY_RI or SAATY_RI[n] <= 0.0:
+        raise ValueError(
+            f"Random Index (RI) Saaty hanya tersedia untuk 3 sampai {MAX_CRITERIA} kriteria, "
+            f"diterima n={n!r}."
+        )
+    return SAATY_RI[n]
+
+
+def _as_dynamic_pairwise_matrix(
+    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+) -> np.ndarray:
+    """Validasi matriks perbandingan berpasangan persegi berukuran n x n (3 <= n <= 15)."""
+    try:
+        original = np.asarray(pairwise_matrix)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from exc
+
+    if original.dtype.kind == "c":
+        raise ValueError("Matriks AHP harus berisi angka nyata, bukan bilangan kompleks.")
+
+    try:
+        matrix = np.array(pairwise_matrix, dtype=float, copy=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from exc
+
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError(
+            f"Matriks AHP harus berbentuk persegi 2D (n, n), diterima {matrix.shape}."
+        )
+    n = matrix.shape[0]
+    if n < 3 or n > MAX_CRITERIA:
+        raise ValueError(
+            f"Ukuran matriks AHP harus di antara 3x3 dan {MAX_CRITERIA}x{MAX_CRITERIA}, "
+            f"diterima {n}x{n}."
+        )
+    if not np.all(np.isfinite(matrix)) or np.any(matrix <= 0.0):
+        raise ValueError(
+            "Semua elemen matriks AHP harus berupa bilangan positif hingga (finite > 0)."
+        )
+    return matrix
+
+
+def build_extended_pairwise_matrix(
+    base_matrix: np.ndarray | Sequence[Sequence[float]],
+    comparisons: Sequence[Sequence[float]],
+) -> np.ndarray:
+    """Perluas matriks AHP dasar (mis. 7x7) dengan baris perbandingan kriteria tambahan.
+
+    Setiap elemen ``comparisons[k]`` berisi rasio skala Saaty positif kriteria baru
+    ke-(k+1) terhadap seluruh kriteria sebelumnya. Segitiga lawannya otomatis diisi
+    resiprokal ``1 / rasio`` dan diagonalnya ``1.0``, sedangkan submatriks dasar
+    (termasuk nilai ``0.333`` pada paper) dipertahankan persis apa adanya.
+    """
+    current = _as_dynamic_pairwise_matrix(base_matrix)
+    for step_index, raw_ratios in enumerate(comparisons):
+        curr_n = current.shape[0]
+        next_n = curr_n + 1
+        if next_n > MAX_CRITERIA:
+            raise ValueError(
+                f"Jumlah maksimum kriteria untuk AHP diperluas adalah {MAX_CRITERIA}."
+            )
+        try:
+            ratios = np.array(raw_ratios, dtype=float, copy=True)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Perbandingan kriteria tambahan ke-{step_index + 1} harus berupa angka numerik."
+            ) from exc
+        if ratios.ndim != 1 or ratios.shape != (curr_n,):
+            raise ValueError(
+                f"Perbandingan kriteria tambahan ke-{step_index + 1} harus berisi tepat "
+                f"{curr_n} rasio, diterima bentuk {ratios.shape}."
+            )
+        if not np.all(np.isfinite(ratios)) or np.any(ratios <= 0.0):
+            raise ValueError(
+                f"Semua rasio perbandingan kriteria tambahan ke-{step_index + 1} "
+                "harus bilangan positif hingga."
+            )
+
+        expanded = np.ones((next_n, next_n), dtype=float)
+        expanded[:curr_n, :curr_n] = current
+        expanded[curr_n, :curr_n] = ratios
+        expanded[:curr_n, curr_n] = 1.0 / ratios
+        current = expanded
+
+    return current
+
+
+def calculate_ahp_dynamic(
+    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+    criteria_ids: Sequence[str],
+    *,
+    ri: float | None = None,
+) -> AHPResult:
+    """Hitung bobot dan CR aproksimasi AHP untuk n kriteria (3 <= n <= 15)."""
+    matrix = _as_dynamic_pairwise_matrix(pairwise_matrix)
+    n = matrix.shape[0]
+
+    ids = tuple(str(cid).strip() for cid in criteria_ids)
+    if len(ids) != n:
+        raise ValueError(
+            f"Jumlah ID kriteria ({len(ids)}) harus sama dengan ukuran matriks AHP ({n})."
+        )
+    if any(not cid for cid in ids) or len(set(ids)) != n:
+        raise ValueError("ID kriteria tidak boleh kosong atau duplikat.")
+
+    ri_val = get_random_index(n) if ri is None else float(ri)
+    if not np.isfinite(ri_val) or ri_val <= 0.0:
+        raise ValueError(
+            f"Random Index (RI) harus bilangan positif hingga, diterima {ri_val!r}."
+        )
+
+    col_sums = matrix.sum(axis=0)
+    normalized = matrix / col_sums
+    weights = normalized.mean(axis=1)
+
+    weighted_sum = matrix @ weights
+    lambda_max = float(np.mean(weighted_sum / weights))
+    ci = float((lambda_max - n) / (n - 1))
+    cr = float(ci / ri_val)
+
+    return AHPResult(
+        weights=weights,
+        cr=cr,
+        lambda_max=lambda_max,
+        ci=ci,
+        criteria=ids,
+    )
+
+
 compute_ahp = calculate_ahp
 get_baseline_ahp = calculate_ahp
 
@@ -249,12 +398,17 @@ __all__ = [
     "AHPResult",
     "CRITERIA_IDS",
     "DEFAULT_PAIRWISE_CSV",
+    "MAX_CRITERIA",
     "RI_7",
+    "SAATY_RI",
+    "build_extended_pairwise_matrix",
     "calculate_ahp",
+    "calculate_ahp_dynamic",
     "calculate_consistency",
     "calculate_weights",
     "compute_ahp",
     "get_baseline_ahp",
+    "get_random_index",
     "load_pairwise_matrix",
     "normalize_pairwise_columns",
 ]
