@@ -198,8 +198,38 @@ def load_reference_data() -> tuple[
     np.ndarray,
     np.ndarray,
 ]:
-    """Muat daftar alternatif, kamus kriteria, mask arah, dan matriks paper."""
-    alternatives = load_alternatives()
+    """Muat label tampilan alternatif, kamus kriteria, mask arah, dan matriks paper."""
+    paket_ui = {
+        "A1": (
+            "Tempat antar-jemput",
+            "Menata tempat naik-turun penumpang, jalur kendaraan antar-jemput, dan parkir.",
+        ),
+        "A2": (
+            "Trotoar dan tempat menyeberang",
+            "Membuat trotoar yang nyambung, jalur landai, jalur pemandu, peneduh, "
+            "dan penyeberangan dengan lampu agar bisa dipakai lebih banyak orang.",
+        ),
+        "A3": (
+            "Atur lampu dan arus lalu lintas",
+            "Menyelaraskan lampu lalu lintas dan mengatur arah kendaraan "
+            "di titik tempat arus saling berpotongan.",
+        ),
+        "A4": (
+            "Angkutan kampus dan parkir bersama",
+            "Menghubungkan angkutan kampus dengan tempat parkir bersama "
+            "atau tempat pindah kendaraan.",
+        ),
+        "A5": (
+            "Gabungan empat paket (A1–A4)",
+            "Menjalankan A1–A4 secara bertahap: menata tempat antar-jemput, "
+            "memperbaiki trotoar dan tempat menyeberang, mengatur lalu lintas, "
+            "serta menghubungkan angkutan kampus dengan parkir bersama.",
+        ),
+    }
+    alternatives = []
+    for alternative in load_alternatives():
+        name, description = paket_ui[alternative["alternative"]]
+        alternatives.append({**alternative, "name": name, "description": description})
     criteria = load_criteria()
     benefit_mask = load_benefit_mask()
     paper_matrix = load_performance()
