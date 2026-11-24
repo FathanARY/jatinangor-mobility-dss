@@ -158,3 +158,14 @@ def test_module_does_not_import_streamlit() -> None:
             imported_modules.add(node.module.split(".")[0])
 
     assert "streamlit" not in imported_modules
+
+
+def test_load_pairwise_matrix_accepts_utf8_with_bom(tmp_path: Path) -> None:
+    bom_csv = tmp_path / "ahp_pairwise_bom.csv"
+    bom_csv.write_text(
+        DEFAULT_PAIRWISE_CSV.read_text(encoding="utf-8"),
+        encoding="utf-8-sig",
+    )
+
+    loaded = load_pairwise_matrix(bom_csv)
+    assert np.array_equal(loaded, load_pairwise_matrix(DEFAULT_PAIRWISE_CSV))

@@ -77,9 +77,9 @@ editing a CSV under `data/`.
 
 ```text
 prototype/          Streamlit app and pure-Python modules (data, ahp, scenarios, ranking, spatial, dashboard)
-data/               Paper definitions/matrices plus conceptual Jatinangor corridor nodes & transfers CSVs
+data/               Paper definitions/matrices, conceptual Jatinangor corridor CSVs, and dataset dictionary (data/README.md)
 tests/fixtures/     Expected scores and ranks transcribed from the UTS paper
-docs/               Model assumptions, formulas, validation rules, and team handoffs
+docs/               Model reference, team code map (peta-kode-tim.md), demo script (demo-script.md), and handover docs
 tools/              audit_paper_vs_repo.py: audits the CSVs against the paper
 ```
 
@@ -87,4 +87,4 @@ tools/              audit_paper_vs_repo.py: audits the CSVs against the paper
 
 With the paper's synthetic performance matrix, A5 (**Gabungan empat paket (A1–A4)** in the dashboard) ranks first in the baseline TOPSIS scenario with a score of **0.8665**. A5 combines the four proposals in stages. Raising the priority of implementation cost puts A2 (**Trotoar dan tempat menyeberang**) first at **0.6138**. The scores illustrate the model's sensitivity to weights. Field observations and validated local scoring would be needed to use the model for a corridor decision.
 
-Start with the [implementation reference](docs/model-reference.md) for data formats, module boundaries, and acceptance targets. [Work plan](docs/work-plan.md) maps the five roles onto concrete task IDs and shows which six handoffs actually require waiting.
+Start with the [implementation reference](docs/model-reference.md) for data formats, module boundaries, and acceptance targets, [data dictionary](data/README.md) for dataset provenance, [team code map](docs/peta-kode-tim.md) for a quick module walkthrough, and [demo script](docs/demo-script.md) for presentation steps. [Work plan](docs/work-plan.md) maps the five roles onto concrete task IDs and shows which six handoffs actually require waiting.

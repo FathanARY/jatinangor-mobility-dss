@@ -1,33 +1,19 @@
 import csv
 from pathlib import Path
 
-import numpy as np
-import pandas as pd
-
 from prototype.ahp import calculate_ahp
+from prototype.data import load_benefit_mask, load_performance
 from prototype.ranking import rank_scores, saw_scores, topsis_scores
-from prototype.scenarios import SCENARIO_IDS, active_weights
-
+from prototype.scenarios import active_weights
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "expected_rankings.csv"
 
 
 def load_project_inputs():
-    performance = pd.read_csv(DATA_DIR / "performance.csv")
-    criteria = pd.read_csv(DATA_DIR / "criteria.csv")
-
-    alternative_ids = [f"A{i}" for i in range(1, 6)]
-    criterion_ids = [f"C{i}" for i in range(1, 8)]
-
-    performance = performance.set_index("alternative").loc[alternative_ids]
-    criteria = criteria.set_index("criterion").loc[criterion_ids]
-
-    matrix = performance[criterion_ids].to_numpy(dtype=float)
-    benefit_mask = criteria["direction"].eq("benefit").to_numpy(dtype=bool)
-
-    ahp_result = calculate_ahp(DATA_DIR / "ahp_pairwise.csv")
+    matrix = load_performance()
+    benefit_mask = load_benefit_mask()
+    ahp_result = calculate_ahp()
     return matrix, benefit_mask, ahp_result.weights
 
 
