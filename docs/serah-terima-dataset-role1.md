@@ -134,7 +134,6 @@ git checkout main && git pull --ff-only
 python -m pytest tests/test_data.py -q      # 39 passed
 python -m pytest tests/test_ahp.py -q       # 7 passed
 
-cd ../audit
 python tools/audit_paper_vs_repo.py          # 154 checks, exit 0
 ```
 
