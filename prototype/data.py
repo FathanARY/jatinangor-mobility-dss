@@ -404,7 +404,7 @@ def validate_performance(
     # mengembalikan daftar pesan".
     try:
         values = np.array(matrix, dtype=float, copy=True)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return [size_message]
 
     if values.shape != expected_shape:

@@ -509,3 +509,12 @@ def test_benefit_mask_rejects_missing_direction_key() -> None:
 
     with pytest.raises(ValueError, match="direction"):
         benefit_mask_from_criteria(criteria)
+
+
+def test_validation_returns_message_for_overflow_integer() -> None:
+    huge = [[10**400] * 7 for _ in range(5)]
+
+    errors = validate_performance(huge)
+
+    assert len(errors) == 1
+    assert "5x7" in errors[0]

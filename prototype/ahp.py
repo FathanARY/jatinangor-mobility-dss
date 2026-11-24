@@ -135,7 +135,7 @@ def _as_pairwise_matrix(
 def load_pairwise_matrix(csv_path: Path | str = DEFAULT_PAIRWISE_CSV) -> np.ndarray:
     """Muat matriks perbandingan berpasangan 7x7 dari CSV UTF-8 dengan urutan baku C1–C7."""
     path = Path(csv_path)
-    with path.open(encoding="utf-8", newline="") as handle:
+    with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         fieldnames = reader.fieldnames or []
         if "criterion" not in fieldnames:

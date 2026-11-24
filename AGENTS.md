@@ -41,15 +41,17 @@ Jika agent memiliki akses MCP Notion saat diminta mengerjakan, mengecek, atau me
 ## 3. Struktur Repo
 
 ```text
-prototype/          app.py (Streamlit), ahp.py (AHP baseline), modul Python lain, dan requirements.txt
-data/               alternatives.csv, criteria.csv, performance.csv, ahp_pairwise.csv
+prototype/          app.py (Streamlit) dan modul Python murni (data, ahp, scenarios, ranking, spatial, dashboard)
+data/               README.md (kamus data), 4 CSV Paper UTS (alternatives, criteria, performance, ahp_pairwise),
+                    serta 2 CSV spasial konseptual (corridor_nodes, corridor_transfers)
 tests/              test_*.py dan fixtures/expected_rankings.csv (regresi dari paper)
-docs/               model-reference.md, work-plan.md, ringkasan-proyek-dan-role1.md,
+docs/               model-reference.md, work-plan.md, peta-kode-tim.md, demo-script.md,
+                    catatan-temuan-lanjutan.md, ringkasan-proyek-dan-role1.md,
                     panduan-data-nyata.md, laporan-audit-role1.md, serah-terima-dataset-role1.md
 tools/              audit_paper_vs_repo.py (audit data/*.csv terhadap naskah paper)
 ```
 
-Status saat ini: `prototype/ahp.py` dan `tests/test_ahp.py` (perhitungan bobot dasar AHP dan rasio konsistensi CR) sudah terimplementasi. `prototype/data.py` dan `tests/test_data.py` (loader CSV default, mask arah kriteria, validasi per sel, reset matriks) sudah terimplementasi. `prototype/app.py` baru menampilkan matriks kinerja default dan selector skenario (`S0–S3`). Preset skenario `S1–S3`, modul `TOPSIS` & `SAW`, serta integrasi penuh ke dashboard belum diimplementasi.
+Status saat ini: seluruh modul inti (`data.py`, `ahp.py`, `scenarios.py`, `ranking.py`, `spatial.py`, `dashboard.py`, dan `app.py`) sudah terimplementasi dan terintegrasi di `main`, termasuk dukungan kriteria AHP dinamis (`C8–C15`) serta peta transit koridor Jatinangor (`pydeck`).
 
 ## 4. Perintah, Dependensi, & Dokumentasi Setup
 
@@ -61,7 +63,7 @@ python -m streamlit run prototype/app.py     # http://localhost:8501
 python -m pytest -v                          # di Windows tanpa aktivasi venv: .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-- Saat ini `prototype/requirements.txt` mem-pin `numpy==2.5.4` dan `streamlit==1.67.0` (`pytest` dipasang terpisah untuk pengujian lokal).
+- Saat ini `prototype/requirements.txt` mem-pin `numpy==2.5.4`, `pydeck==0.9.3`, dan `streamlit==1.67.0` (`pytest` dipasang terpisah untuk pengujian lokal).
 - Jangan menambah dependensi tanpa alasan. Jika sebuah modul membutuhkan dependensi runtime baru, wajib pin versinya di `prototype/requirements.txt` (sesuai versi yang terpasang dan teruji di `.venv`).
 - **Wajib perbarui panduan setup di `README.md` atau `docs/`:** Setiap kali selesai mengerjakan sesuatu yang memerlukan langkah setup atau konfigurasi tambahan (misalnya pembuatan/aktivasi `.venv`, paket atau tool dev baru seperti `pytest`, environment variable, data/aset eksternal, atau perintah baru untuk menjalankan/menguji fitur), **tambahkan atau perbarui arahannya di [README.md](README.md) atau dokumen relevan di `docs/`** pada commit/PR yang sama agar anggota tim lain langsung tahu cara menjalankannya.
 
