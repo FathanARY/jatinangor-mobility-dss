@@ -1,18 +1,13 @@
-"""Logika tampilan dan adapter integrasi murni Python untuk dashboard DSS.
+"""Adapter integrasi murni Python untuk dashboard DSS Mobilitas Jatinangor.
 
-Modul ini milik Peran 4 (Dashboard & integrasi). Seluruh fungsi bersifat murni
-tanpa mengimpor Streamlit dan tanpa state global mutabel. Perhitungan tetap
-berjalan pada presisi float penuh; pembulatan 4 desimal hanya dilakukan pada
-fungsi pemformatan tampilan.
+Seluruh fungsi di modul ini bersifat murni (tanpa impor Streamlit dan tanpa
+state global mutabel). Perhitungan berjalan pada presisi float penuh;
+pembulatan 4 desimal hanya dilakukan pada fungsi pemformatan tampilan.
 """
 
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass
-import importlib
-from pathlib import Path
-from types import ModuleType
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -28,23 +23,8 @@ from prototype.data import (
     reset_performance,
     validate_performance,
 )
-
-FALLBACK_SCENARIO_IDS: tuple[str, ...] = ("S0", "S1", "S2", "S3")
-FALLBACK_SCENARIO_LABELS: dict[str, str] = {
-    "S0": "S0 · Dasar",
-    "S1": "S1 · Biaya",
-    "S2": "S2 · Kelancaran arus",
-    "S3": "S3 · Pejalan kaki",
-}
-SCENARIO_FOCUS_NOTES: dict[str, str] = {
-    "S0": "Semua 7 bobot kriteria mengikuti hasil dasar AHP.",
-    "S1": "Menekankan bobot biaya C6 = 0.2500 dan C7 = 0.0500 (sisa C1–C5 diskalakan ke 0.7000).",
-    "S2": "Menekankan kelancaran arus C1 = 0.4000 (sisa 6 kriteria diskalakan ke 0.6000).",
-    "S3": "Menekankan pejalan kaki C3 = 0.3000 dan C4 = 0.3000 (sisa 5 kriteria diskalakan ke 0.4000).",
-}
-DEFAULT_FIXTURE_CSV: Path = (
-    Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "expected_rankings.csv"
-)
+from prototype.ranking import rank_scores, saw_scores, topsis_scores
+from prototype.scenarios import SCENARIO_IDS, SCENARIO_LABELS, active_weights
 
 CRITERION_RULE_LABELS: dict[str, str] = {
     "C1": "> 0",
@@ -82,24 +62,11 @@ class DashboardSnapshot:
     baseline_weights: np.ndarray
     baseline_cr: float
     active_weights: np.ndarray
-    scenarios_available: bool
-    weights_is_stub: bool
-    ranking_is_stub: bool
     is_modified: bool
     validation_errors: list[str]
     topsis: MethodRanking | None
     saw: MethodRanking | None
     s0_topsis: MethodRanking | None
-
-
-def _try_import(module_name: str) -> ModuleType | None:
-    """Muat modul opsional tanpa gagal bila belum tersedia di repositori."""
-    try:
-        return importlib.import_module(module_name)
-    except ModuleNotFoundError as exc:
-        if exc.name == module_name:
-            return None
-        raise
 
 
 def load_reference_data() -> tuple[
@@ -109,11 +76,12 @@ def load_reference_data() -> tuple[
     np.ndarray,
 ]:
     """Muat daftar alternatif, kamus kriteria, mask arah, dan matriks paper."""
-    alternatives = load_alternatives()
-    criteria = load_criteria()
-    benefit_mask = load_benefit_mask()
-    paper_matrix = load_performance()
-    return alternatives, criteria, benefit_mask, paper_matrix
+    return (
+        load_alternatives(),
+        load_criteria(),
+        load_benefit_mask(),
+        load_performance(),
+    )
 
 
 def build_editor_rows(
@@ -147,19 +115,17 @@ def extract_matrix_from_rows(
     ``np.nan`` agar :func:`prototype.data.validate_performance` dapat melaporkan
     sel yang bermasalah secara spesifik.
     """
-    rows_by_id: dict[str, Mapping[str, Any]] = {}
-    ordered_rows: list[Mapping[str, Any]] = []
-    for row in rows:
-        ordered_rows.append(row)
-        alt_id = str(row.get("Alternatif", "")).strip()
-        if alt_id:
-            rows_by_id[alt_id] = row
-
-    matrix = np.empty((len(alternative_ids), len(criteria_ids)), dtype=float)
+    rows_by_id = {
+        str(row.get("Alternatif", "")).strip(): row
+        for row in rows
+        if str(row.get("Alternatif", "")).strip()
+    }
+    ordered_rows = list(rows)
     use_lookup = len(rows_by_id) == len(alternative_ids) and all(
         alt_id in rows_by_id for alt_id in alternative_ids
     )
 
+    matrix = np.empty((len(alternative_ids), len(criteria_ids)), dtype=float)
     for row_idx, alt_id in enumerate(alternative_ids):
         if use_lookup:
             row = rows_by_id[alt_id]
@@ -173,14 +139,13 @@ def extract_matrix_from_rows(
             raw = row.get(criterion_id)
             if raw is None or isinstance(raw, bool):
                 matrix[row_idx, col_idx] = np.nan
-                continue
-            if isinstance(raw, str) and raw.strip() == "":
+            elif isinstance(raw, str) and raw.strip() == "":
                 matrix[row_idx, col_idx] = np.nan
-                continue
-            try:
-                matrix[row_idx, col_idx] = float(raw)
-            except (TypeError, ValueError):
-                matrix[row_idx, col_idx] = np.nan
+            else:
+                try:
+                    matrix[row_idx, col_idx] = float(raw)
+                except (TypeError, ValueError):
+                    matrix[row_idx, col_idx] = np.nan
     return matrix
 
 
@@ -191,108 +156,16 @@ def is_matrix_modified(
     """Kembalikan ``True`` jika matriks saat ini berbeda dari data asli paper."""
     reference = reset_performance() if baseline_matrix is None else baseline_matrix
     current = np.asarray(matrix, dtype=float)
-    if current.shape != reference.shape:
-        return True
-    if not np.all(np.isfinite(current)):
+    if current.shape != reference.shape or not np.all(np.isfinite(current)):
         return True
     return not bool(np.array_equal(current, reference))
 
 
-def resolve_scenarios(
-    scenarios_module: ModuleType | None = None,
-) -> tuple[tuple[str, ...], dict[str, str], bool]:
-    """Ambil ID dan label skenario dari ``prototype.scenarios`` atau fallback UI."""
-    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
-    if mod is None:
-        return FALLBACK_SCENARIO_IDS, dict(FALLBACK_SCENARIO_LABELS), False
-
-    raw_ids = getattr(mod, "SCENARIO_IDS", FALLBACK_SCENARIO_IDS)
-    raw_labels = getattr(mod, "SCENARIO_LABELS", FALLBACK_SCENARIO_LABELS)
-    scenario_ids = tuple(str(sid) for sid in raw_ids)
-    scenario_labels = {sid: str(raw_labels.get(sid, sid)) for sid in scenario_ids}
-    return scenario_ids, scenario_labels, True
-
-
-def _coerce_weights_vector(
-    raw_weights: Any,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-) -> np.ndarray:
-    """Normalkan vektor atau dict bobot menjadi ``np.ndarray`` float shape ``(7,)``."""
-    if isinstance(raw_weights, Mapping):
-        return np.array([float(raw_weights[cid]) for cid in criteria_ids], dtype=float)
-    return np.asarray(raw_weights, dtype=float)
-
-
-def resolve_weights(
-    scenario_id: str,
-    baseline_weights: np.ndarray,
-    scenarios_module: ModuleType | None = None,
-) -> tuple[np.ndarray, np.ndarray, bool, bool]:
-    """Kembalikan ``(bobot_s0, bobot_aktif, scenarios_tersedia, memakai_stub)``."""
-    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
-    base_arr = np.array(baseline_weights, dtype=float, copy=True)
-
-    if mod is not None and hasattr(mod, "active_weights"):
-        s0_w = _coerce_weights_vector(mod.active_weights("S0", base_arr))
-        active_w = _coerce_weights_vector(mod.active_weights(scenario_id, base_arr))
-        return s0_w, active_w, True, False
-
-    # Stub resmi per docs/work-plan.md O4-3: pakai bobot S0 dari ahp.py.
-    return base_arr, base_arr.copy(), False, scenario_id != "S0"
-
-
-def load_fixture_rankings(
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
-) -> dict[tuple[str, str], MethodRanking]:
-    """Muat skor dan peringkat acuan dari fixture CSV sebagai data stub sementara."""
-    grouped: dict[tuple[str, str], dict[str, tuple[float, int]]] = {}
-    path = Path(fixture_path)
-    with path.open(encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle):
-            key = (row["method"].strip().upper(), row["scenario"].strip())
-            grouped.setdefault(key, {})[row["alternative"].strip()] = (
-                float(row["score"]),
-                int(row["rank"]),
-            )
-
-    results: dict[tuple[str, str], MethodRanking] = {}
-    for (method, scenario_id), by_alt in grouped.items():
-        scores = np.array([by_alt[aid][0] for aid in ALTERNATIVE_IDS], dtype=float)
-        ranks = np.array([by_alt[aid][1] for aid in ALTERNATIVE_IDS], dtype=int)
-        top_ids = tuple(
-            aid for aid, rank in zip(ALTERNATIVE_IDS, ranks) if int(rank) == 1
-        )
-        results[(method, scenario_id)] = MethodRanking(
-            method=method,
-            scores=scores,
-            ranks=ranks,
-            top_ids=top_ids,
-        )
-    return results
-
-
-def _normalize_method_output(
-    method: str,
-    payload: Any,
-    alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
-) -> MethodRanking:
-    """Konversi keluaran metode perankingan (array atau dict per alternatif) ke ``MethodRanking``."""
-    raw_scores = payload["scores"] if isinstance(payload, Mapping) else payload.scores
-    raw_ranks = payload["ranks"] if isinstance(payload, Mapping) else payload.ranks
-
-    if isinstance(raw_scores, Mapping):
-        scores = np.array([float(raw_scores[aid]) for aid in alternative_ids], dtype=float)
-    else:
-        scores = np.asarray(raw_scores, dtype=float)
-
-    if isinstance(raw_ranks, Mapping):
-        ranks = np.array([int(raw_ranks[aid]) for aid in alternative_ids], dtype=int)
-    else:
-        ranks = np.asarray(raw_ranks, dtype=int)
-
-    top_ids = tuple(
-        aid for aid, rank in zip(alternative_ids, ranks) if int(rank) == 1
-    )
+def _build_method_ranking(method: str, scores: np.ndarray) -> MethodRanking:
+    """Konversi skor numerik dan hasil ``rank_scores`` menjadi ``MethodRanking``."""
+    ranked = rank_scores(scores)
+    ranks = np.array([int(ranked[aid]["rank"]) for aid in ALTERNATIVE_IDS], dtype=int)
+    top_ids = tuple(aid for aid, rank in zip(ALTERNATIVE_IDS, ranks) if int(rank) == 1)
     return MethodRanking(method=method, scores=scores, ranks=ranks, top_ids=top_ids)
 
 
@@ -300,49 +173,11 @@ def compute_rankings(
     matrix: np.ndarray,
     weights: np.ndarray,
     benefit_mask: np.ndarray,
-    scenario_id: str,
-    *,
-    ranking_module: ModuleType | None = None,
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
-) -> tuple[MethodRanking | None, MethodRanking | None, bool]:
-    """Hitung TOPSIS dan SAW melalui ``prototype.ranking`` atau fallback fixture stub."""
-    mod = ranking_module if ranking_module is not None else _try_import("prototype.ranking")
-    if mod is not None:
-        if hasattr(mod, "evaluate"):
-            evaluated = mod.evaluate(matrix, weights, benefit_mask)
-            topsis_payload = evaluated.get("TOPSIS") or evaluated.get("topsis")
-            saw_payload = evaluated.get("SAW") or evaluated.get("saw")
-            topsis = (
-                _normalize_method_output("TOPSIS", topsis_payload)
-                if topsis_payload is not None
-                else None
-            )
-            saw = (
-                _normalize_method_output("SAW", saw_payload)
-                if saw_payload is not None
-                else None
-            )
-            return topsis, saw, False
-
-        if (
-            hasattr(mod, "topsis_scores")
-            and hasattr(mod, "saw_scores")
-            and hasattr(mod, "rank_scores")
-        ):
-            t_scores = mod.topsis_scores(matrix, weights, benefit_mask)
-            t_ranks = mod.rank_scores(t_scores)
-            s_scores = mod.saw_scores(matrix, weights, benefit_mask)
-            s_ranks = mod.rank_scores(s_scores)
-            topsis = _normalize_method_output(
-                "TOPSIS", {"scores": t_scores, "ranks": t_ranks}
-            )
-            saw = _normalize_method_output(
-                "SAW", {"scores": s_scores, "ranks": s_ranks}
-            )
-            return topsis, saw, False
-
-    fixture = load_fixture_rankings(fixture_path)
-    return fixture.get(("TOPSIS", scenario_id)), fixture.get(("SAW", scenario_id)), True
+) -> tuple[MethodRanking, MethodRanking]:
+    """Hitung skor dan peringkat TOPSIS serta SAW dari matriks, bobot, dan arah."""
+    topsis = _build_method_ranking("TOPSIS", topsis_scores(matrix, weights, benefit_mask))
+    saw = _build_method_ranking("SAW", saw_scores(matrix, weights, benefit_mask))
+    return topsis, saw
 
 
 def build_dashboard_snapshot(
@@ -351,41 +186,24 @@ def build_dashboard_snapshot(
     benefit_mask: np.ndarray,
     *,
     paper_matrix: np.ndarray | None = None,
-    scenarios_module: ModuleType | None = None,
-    ranking_module: ModuleType | None = None,
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
 ) -> DashboardSnapshot:
     """Bangun snapshot lengkap input, validasi, bobot, dan hasil dashboard."""
-    scenario_ids, scenario_labels, scenarios_available = resolve_scenarios(
-        scenarios_module=scenarios_module
-    )
-    selected_id = scenario_id if scenario_id in scenario_ids else scenario_ids[0]
+    selected_id = scenario_id if scenario_id in SCENARIO_IDS else SCENARIO_IDS[0]
 
     ahp_result = calculate_ahp()
-    s0_weights, active_weights, _, weights_is_stub = resolve_weights(
-        selected_id,
-        ahp_result.weights,
-        scenarios_module=scenarios_module,
-    )
+    s0_weights = active_weights("S0", ahp_result.weights)
+    current_weights = active_weights(selected_id, ahp_result.weights)
 
     errors = validate_performance(matrix)
     modified = is_matrix_modified(matrix, baseline_matrix=paper_matrix)
     if errors:
-        ranking_mod = (
-            ranking_module
-            if ranking_module is not None
-            else _try_import("prototype.ranking")
-        )
         return DashboardSnapshot(
-            scenario_ids=scenario_ids,
-            scenario_labels=scenario_labels,
+            scenario_ids=SCENARIO_IDS,
+            scenario_labels=SCENARIO_LABELS,
             scenario_id=selected_id,
             baseline_weights=ahp_result.weights,
             baseline_cr=ahp_result.cr,
-            active_weights=active_weights,
-            scenarios_available=scenarios_available,
-            weights_is_stub=weights_is_stub,
-            ranking_is_stub=ranking_mod is None,
+            active_weights=current_weights,
             is_modified=modified,
             validation_errors=errors,
             topsis=None,
@@ -393,36 +211,23 @@ def build_dashboard_snapshot(
             s0_topsis=None,
         )
 
-    topsis, saw, ranking_is_stub = compute_rankings(
-        matrix,
-        active_weights,
-        benefit_mask,
-        selected_id,
-        ranking_module=ranking_module,
-        fixture_path=fixture_path,
-    )
+    topsis, saw = compute_rankings(matrix, current_weights, benefit_mask)
     if selected_id == "S0":
         s0_topsis = topsis
     else:
-        s0_topsis, _, _ = compute_rankings(
-            matrix,
-            s0_weights,
-            benefit_mask,
-            "S0",
-            ranking_module=ranking_module,
-            fixture_path=fixture_path,
+        # Hitung S0 pada matriks yang sama (yang tampil di editor) agar efek bobot terisolasi.
+        s0_topsis = _build_method_ranking(
+            "TOPSIS",
+            topsis_scores(matrix, s0_weights, benefit_mask),
         )
 
     return DashboardSnapshot(
-        scenario_ids=scenario_ids,
-        scenario_labels=scenario_labels,
+        scenario_ids=SCENARIO_IDS,
+        scenario_labels=SCENARIO_LABELS,
         scenario_id=selected_id,
         baseline_weights=ahp_result.weights,
         baseline_cr=ahp_result.cr,
-        active_weights=active_weights,
-        scenarios_available=scenarios_available,
-        weights_is_stub=weights_is_stub,
-        ranking_is_stub=ranking_is_stub,
+        active_weights=current_weights,
         is_modified=modified,
         validation_errors=[],
         topsis=topsis,
@@ -434,14 +239,13 @@ def build_dashboard_snapshot(
 def format_weight_rows(
     criteria: Sequence[Mapping[str, str]],
     s0_weights: np.ndarray,
-    active_weights: np.ndarray,
+    active_weights_vec: np.ndarray,
 ) -> list[dict[str, str]]:
     """Format tabel bobot kriteria S0 dan skenario aktif ke 4 desimal."""
     rows: list[dict[str, str]] = []
     for idx, criterion in enumerate(criteria):
         w_base = float(s0_weights[idx])
-        w_active = float(active_weights[idx])
-        delta = w_active - w_base
+        w_active = float(active_weights_vec[idx])
         rows.append(
             {
                 "Kriteria": criterion["criterion"],
@@ -449,7 +253,7 @@ def format_weight_rows(
                 "Arah": criterion["direction"],
                 "Bobot S0": f"{w_base:.4f}",
                 "Bobot Aktif": f"{w_active:.4f}",
-                "Selisih": f"{delta:+.4f}",
+                "Selisih": f"{w_active - w_base:+.4f}",
             }
         )
     return rows
@@ -467,11 +271,10 @@ def format_ranking_rows(
         rank_int = int(rank)
         rank_counts[rank_int] = rank_counts.get(rank_int, 0) + 1
 
-    indexed = [
-        (int(ranking.ranks[idx]), idx, alt)
-        for idx, alt in enumerate(alternatives)
-    ]
-    indexed.sort(key=lambda item: (item[0], item[1]))
+    indexed = sorted(
+        ((int(ranking.ranks[idx]), idx, alt) for idx, alt in enumerate(alternatives)),
+        key=lambda item: (item[0], item[1]),
+    )
 
     rows: list[dict[str, Any]] = []
     for rank_int, idx, alt in indexed:
@@ -503,9 +306,7 @@ def format_top_banner(
 ) -> tuple[bool, str]:
     """Buat ringkasan pemenang atau peringkat pertama seri untuk ditampilkan di UI."""
     names_by_id = {alt["alternative"]: alt["name"] for alt in alternatives}
-    top_indices = [
-        idx for idx, rank in enumerate(ranking.ranks) if int(rank) == 1
-    ]
+    top_indices = [idx for idx, rank in enumerate(ranking.ranks) if int(rank) == 1]
     if not top_indices:
         return False, f"Tidak ada peringkat 1 terdeteksi untuk {ranking.method}."
 
@@ -521,8 +322,7 @@ def format_top_banner(
             f"skor {top_score:.4f}.",
         )
 
-    winner_idx = top_indices[0]
-    winner_id = ALTERNATIVE_IDS[winner_idx]
+    winner_id = ALTERNATIVE_IDS[top_indices[0]]
     return (
         False,
         f"Peringkat 1 {ranking.method}: {winner_id} · {names_by_id[winner_id]} "
@@ -536,7 +336,7 @@ def build_comparison_chart_rows(
     scenario_id: str,
     scenario_labels: Mapping[str, str],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Siapkan data grafik batang TOPSIS S0 vs skenario aktif (dibulatkan 4 desimal untuk tampilan)."""
+    """Siapkan data grafik batang TOPSIS S0 vs skenario aktif (4 desimal untuk tampilan)."""
     s0_label = scenario_labels.get("S0", "S0 · Dasar")
     active_label = scenario_labels.get(scenario_id, scenario_id)
 
@@ -574,12 +374,8 @@ def build_criteria_reference_rows(
 
 __all__ = [
     "CRITERION_RULE_LABELS",
-    "DEFAULT_FIXTURE_CSV",
     "DashboardSnapshot",
-    "FALLBACK_SCENARIO_IDS",
-    "FALLBACK_SCENARIO_LABELS",
     "MethodRanking",
-    "SCENARIO_FOCUS_NOTES",
     "build_comparison_chart_rows",
     "build_criteria_reference_rows",
     "build_dashboard_snapshot",
@@ -590,8 +386,5 @@ __all__ = [
     "format_top_banner",
     "format_weight_rows",
     "is_matrix_modified",
-    "load_fixture_rankings",
     "load_reference_data",
-    "resolve_scenarios",
-    "resolve_weights",
 ]

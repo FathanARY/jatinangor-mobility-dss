@@ -13,7 +13,6 @@ if str(_REPO_ROOT) not in sys.path:
 
 from prototype.dashboard import (
     CRITERION_RULE_LABELS,
-    SCENARIO_FOCUS_NOTES,
     build_comparison_chart_rows,
     build_criteria_reference_rows,
     build_dashboard_snapshot,
@@ -23,8 +22,8 @@ from prototype.dashboard import (
     format_top_banner,
     format_weight_rows,
     load_reference_data,
-    resolve_scenarios,
 )
+from prototype.scenarios import SCENARIO_IDS, scenario_note
 
 
 def _ensure_session_state(default_scenario: str) -> None:
@@ -76,8 +75,7 @@ def render_dashboard() -> None:
     )
 
     alternatives, criteria, benefit_mask, paper_matrix = load_reference_data()
-    scenario_ids, scenario_labels, _ = resolve_scenarios()
-    _ensure_session_state(scenario_ids[0])
+    _ensure_session_state(SCENARIO_IDS[0])
 
     # 1. Input matriks kinerja 5 x 7
     st.header("Input Matriks Kinerja")
@@ -153,7 +151,7 @@ def render_dashboard() -> None:
         format_func=lambda sid: snapshot.scenario_labels[sid],
         key="scenario_id",
     )
-    st.caption(SCENARIO_FOCUS_NOTES.get(snapshot.scenario_id, ""))
+    st.caption(scenario_note(snapshot.scenario_id))
 
     cr_col, scen_col, sum_col = st.columns(3)
     cr_col.metric(
@@ -163,19 +161,6 @@ def render_dashboard() -> None:
     )
     scen_col.metric("Skenario aktif", snapshot.scenario_labels[snapshot.scenario_id])
     sum_col.metric("Total bobot aktif", f"{float(snapshot.active_weights.sum()):.4f}")
-
-    if not snapshot.scenarios_available:
-        if snapshot.weights_is_stub:
-            st.warning(
-                "Modul prototype/scenarios.py (Peran 2) belum tersedia. Bobot skenario "
-                "ini sementara memakai stub bobot dasar S0 dari prototype/ahp.py."
-            )
-        else:
-            st.info(
-                "Modul prototype/scenarios.py (Peran 2) belum tersedia. Skenario S0 "
-                "memakai bobot asli prototype/ahp.py; preset S1–S3 memakai stub S0 "
-                "sampai scenarios.py digabungkan."
-            )
 
     st.dataframe(
         format_weight_rows(criteria, snapshot.baseline_weights, snapshot.active_weights),
@@ -193,14 +178,6 @@ def render_dashboard() -> None:
             "sampai seluruh sel kinerja valid."
         )
         return
-
-    if snapshot.ranking_is_stub:
-        st.warning(
-            "Mode Pratinjau (Stub): modul prototype/ranking.py (Peran 3) belum tersedia. "
-            "Skor dan peringkat sementara menampilkan data acuan fixture "
-            "(tests/fixtures/expected_rankings.csv) dan tidak menghitung ulang perubahan sel "
-            "sampai ranking.py digabungkan."
-        )
 
     col_topsis, col_saw = st.columns(2)
     with col_topsis:
@@ -237,12 +214,6 @@ def render_dashboard() -> None:
                 ),
                 hide_index=True,
                 width="stretch",
-            )
-        else:
-            st.info(
-                f"Skor SAW untuk {snapshot.scenario_labels[snapshot.scenario_id]} belum "
-                "tersedia pada fixture acuan (hanya memuat SAW S0). Perhitungan SAW "
-                "untuk semua skenario aktif otomatis setelah prototype/ranking.py terhubung."
             )
 
     st.subheader("Perbandingan Skor TOPSIS: S0 vs Skenario Aktif")

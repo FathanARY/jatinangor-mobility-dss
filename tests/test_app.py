@@ -22,7 +22,7 @@ def _run_apptest_script(script: str) -> None:
     )
 
 
-def test_app_stub_flow_validation_hide_and_reset() -> None:
+def test_app_live_flow_scenarios_validation_edit_and_reset() -> None:
     script = """
 import numpy as np
 from streamlit.testing.v1 import AppTest
@@ -45,15 +45,17 @@ assert ("CR dasar AHP", "0.0059 (aproksimasi)") in [(m.label, m.value) for m in 
 assert any("Data asli paper" in s.value for s in at.success)
 assert any("0.8665" in i.value for i in at.info)
 assert any("0.9639" in i.value for i in at.info)
+assert not any("Stub" in w.value for w in at.warning)
 assert len(at.get("vega_lite_chart")) == 1
 assert len(at.dataframe) == 6
 
-# Pindah ke S1 (mode stub)
+# Pindah ke S1 (perhitungan langsung lewat ranking.py)
 at.selectbox[0].set_value("S1").run()
 assert not at.exception
 assert at.selectbox[0].value == "S1"
 assert any("0.6138" in i.value for i in at.info)
 assert len(at.get("vega_lite_chart")) == 1
+assert len(at.dataframe) == 6
 
 # Input tidak valid: A2, C4 = 7.0 -> tampilkan error & sembunyikan hasil
 at.session_state["performance_editor_0"] = {
@@ -82,7 +84,7 @@ assert "A1, C1" in at.error[0].value
 assert len(at.get("vega_lite_chart")) == 0
 assert len(at.dataframe) == 4
 
-# Perbaiki edit -> hasil muncul lagi
+# Edit valid: di S1 ubah A5, C6 = 1.0 -> A5 peringkat 1 TOPSIS 1.0000
 at.session_state["performance_editor_0"] = {
     "edited_rows": {4: {"C6": 1.0}},
     "added_rows": [],
@@ -92,8 +94,9 @@ at.run()
 assert not at.exception
 assert len(at.error) == 0
 assert any("Simulasi hasil edit" in w.value for w in at.warning)
+assert any("A5" in i.value and "1.0000" in i.value for i in at.info)
 assert len(at.get("vega_lite_chart")) == 1
-assert len(at.dataframe) == 5
+assert len(at.dataframe) == 6
 
 # Reset mengembalikan data asli paper dan S0
 at.button(key="reset_button").click().run()
@@ -107,78 +110,5 @@ editor_df = at.data_editor[0].value
 paper = load_performance()
 actual = editor_df[["C1", "C2", "C3", "C4", "C5", "C6", "C7"]].to_numpy(dtype=float)
 assert np.array_equal(actual, paper)
-"""
-    _run_apptest_script(script)
-
-
-def test_app_live_integration_and_tied_rank_display() -> None:
-    script = """
-import sys
-from types import ModuleType
-import numpy as np
-from streamlit.testing.v1 import AppTest
-
-scenarios_mod = ModuleType("prototype.scenarios")
-scenarios_mod.SCENARIO_IDS = ("S0", "S1", "S2", "S3")
-scenarios_mod.SCENARIO_LABELS = {
-    "S0": "S0 · Dasar",
-    "S1": "S1 · Biaya",
-    "S2": "S2 · Kelancaran arus",
-    "S3": "S3 · Pejalan kaki",
-}
-def active_weights(scenario_id, baseline):
-    if scenario_id == "S0":
-        return baseline
-    return np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.45, 0.05], dtype=float)
-scenarios_mod.active_weights = active_weights
-
-ranking_mod = ModuleType("prototype.ranking")
-def evaluate(matrix, weights, benefit_mask):
-    # Simulasi peringkat 1 seri pada A1 & A5 saat matriks dimodifikasi (A5/C6 == 1)
-    if float(matrix[4, 5]) == 1.0 and float(weights[5]) > 0.2:
-        return {
-            "TOPSIS": {
-                "scores": np.array([0.95, 0.60, 0.40, 0.30, 0.95]),
-                "ranks": np.array([1, 3, 4, 5, 1]),
-            },
-            "SAW": {
-                "scores": np.array([0.80, 0.70, 0.60, 0.50, 0.99]),
-                "ranks": np.array([2, 3, 4, 5, 1]),
-            },
-        }
-    return {
-        "TOPSIS": {
-            "scores": np.array([0.2314, 0.5911, 0.2532, 0.4585, 0.8665]),
-            "ranks": np.array([5, 2, 4, 3, 1]),
-        },
-        "SAW": {
-            "scores": np.array([0.5752, 0.6712, 0.5739, 0.6191, 0.9639]),
-            "ranks": np.array([4, 2, 5, 3, 1]),
-        },
-    }
-ranking_mod.evaluate = evaluate
-
-sys.modules["prototype.scenarios"] = scenarios_mod
-sys.modules["prototype.ranking"] = ranking_mod
-
-at = AppTest.from_file("prototype/app.py").run()
-assert not at.exception
-assert not any("Stub" in w.value for w in at.warning)
-assert not any("belum tersedia" in i.value for i in at.info)
-assert len(at.get("vega_lite_chart")) == 1
-assert len(at.dataframe) == 6
-
-at.selectbox[0].set_value("S1").run()
-at.session_state["performance_editor_0"] = {
-    "edited_rows": {4: {"C6": 1.0}},
-    "added_rows": [],
-    "deleted_rows": [],
-}
-at.run()
-assert not at.exception
-assert any("Peringkat 1 bersama (seri)" in s.value for s in at.success)
-assert any("A1" in s.value and "A5" in s.value for s in at.success)
-assert len(at.get("vega_lite_chart")) == 1
-assert len(at.dataframe) == 6
 """
     _run_apptest_script(script)
