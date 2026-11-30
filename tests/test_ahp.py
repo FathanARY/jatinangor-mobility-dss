@@ -8,56 +8,54 @@ import numpy as np
 import pytest
 
 from prototype.ahp import (
-    CRITERIA_IDS,
-    DEFAULT_PAIRWISE_CSV,
+    ID_KRITERIA,
+    CSV_PERBANDINGAN_BAWAAN,
     RI_7,
-    AHPResult,
-    calculate_ahp,
-    calculate_consistency,
-    calculate_weights,
-    compute_ahp,
-    get_baseline_ahp,
-    load_pairwise_matrix,
-    normalize_pairwise_columns,
+    HasilAHP,
+    hitung_ahp,
+    hitung_konsistensi,
+    hitung_bobot,
+    kalkulasi_ahp,
+    ambil_ahp_dasar,
+    muat_matriks_perbandingan,
+    normalisasi_kolom_perbandingan,
 )
 
 
-def test_load_pairwise_matrix_preserves_order_and_0333() -> None:
-    matrix = load_pairwise_matrix(DEFAULT_PAIRWISE_CSV)
+def test_muat_ahp_menjaga_urutan_dan_0333() -> None:
+    matriks = muat_matriks_perbandingan(CSV_PERBANDINGAN_BAWAAN)
 
-    assert matrix.shape == (7, 7)
-    assert matrix.dtype == float
-    assert np.array_equal(np.diag(matrix), np.ones(7))
+    assert matriks.shape == (7, 7)
+    assert matriks.dtype == float
+    assert np.array_equal(np.diag(matriks), np.ones(7))
 
-    # Pastikan 0.333 dipertahankan apa adanya (bukan 1/3)
-    assert matrix[1, 3] == 0.333
-    assert matrix[1, 3] != 1.0 / 3.0
-    assert matrix[4, 3] == 0.333
-    assert matrix[5, 0] == 0.333
-    assert matrix[5, 2] == 0.333
-    assert matrix[6, 0] == 0.333
-    assert matrix[6, 2] == 0.333
+    assert matriks[1, 3] == 0.333
+    assert matriks[1, 3] != 1.0 / 3.0
+    assert matriks[4, 3] == 0.333
+    assert matriks[5, 0] == 0.333
+    assert matriks[5, 2] == 0.333
+    assert matriks[6, 0] == 0.333
+    assert matriks[6, 2] == 0.333
 
-    # Pastikan urutan baris/kolom C1-C7 terjaga
-    assert matrix[0, 3] == 0.5
-    assert matrix[3, 0] == 2.0
-    assert matrix[3, 5] == 4.0
+    assert matriks[0, 3] == 0.5
+    assert matriks[3, 0] == 2.0
+    assert matriks[3, 5] == 4.0
 
 
-def test_normalize_pairwise_columns_sums_to_one() -> None:
-    matrix = load_pairwise_matrix()
-    normalized = normalize_pairwise_columns(matrix)
+def test_jumlah_tiap_kolom_ahp_setelah_normalisasi_adalah_satu() -> None:
+    matriks = muat_matriks_perbandingan()
+    ternormalisasi = normalisasi_kolom_perbandingan(matriks)
 
-    assert normalized.shape == (7, 7)
-    assert np.allclose(normalized.sum(axis=0), np.ones(7), atol=1e-12)
+    assert ternormalisasi.shape == (7, 7)
+    assert np.allclose(ternormalisasi.sum(axis=0), np.ones(7), atol=1e-12)
 
 
-def test_baseline_weights_match_paper_reference() -> None:
-    res = calculate_ahp()
-    direct_weights = calculate_weights(load_pairwise_matrix())
+def test_bobot_dasar_sesuai_paper() -> None:
+    hasil = hitung_ahp()
+    bobot_langsung = hitung_bobot(muat_matriks_perbandingan())
 
-    assert np.array_equal(res.weights, direct_weights)
-    assert [round(float(w), 4) for w in res.weights] == [
+    assert np.array_equal(hasil.bobot, bobot_langsung)
+    assert [round(float(bobot_kriteria), 4) for bobot_kriteria in hasil.bobot] == [
         0.1837,
         0.1045,
         0.1837,
@@ -66,106 +64,106 @@ def test_baseline_weights_match_paper_reference() -> None:
         0.0602,
         0.0602,
     ]
-    assert abs(float(res.weights.sum()) - 1.0) <= 1e-12
-    assert res.weights[0] == pytest.approx(res.weights[2], abs=1e-12)
-    assert res.weights[1] == pytest.approx(res.weights[4], abs=1e-12)
-    assert res.weights[5] == pytest.approx(res.weights[6], abs=1e-12)
+    assert abs(float(hasil.bobot.sum()) - 1.0) <= 1e-12
+    assert hasil.bobot[0] == pytest.approx(hasil.bobot[2], abs=1e-12)
+    assert hasil.bobot[1] == pytest.approx(hasil.bobot[4], abs=1e-12)
+    assert hasil.bobot[5] == pytest.approx(hasil.bobot[6], abs=1e-12)
 
 
-def test_baseline_consistency_ratio_matches_reference() -> None:
-    matrix = load_pairwise_matrix()
-    res = calculate_ahp(matrix)
-    lmax, ci, cr = calculate_consistency(matrix, res.weights, ri=RI_7)
+def test_rasio_konsistensi_dasar_sesuai_acuan() -> None:
+    matriks = muat_matriks_perbandingan()
+    hasil = hitung_ahp(matriks)
+    lambda_maksimum, ci, cr = hitung_konsistensi(matriks, hasil.bobot, ri=RI_7)
 
-    assert f"{res.cr:.8f}" == "0.00586460"
-    assert f"{res.cr:.4f}" == "0.0059"
-    assert res.lambda_max == pytest.approx(7.046447650146744, abs=1e-12)
-    assert res.ci == pytest.approx(0.007741275024457354, abs=1e-12)
-    assert lmax == res.lambda_max
-    assert ci == res.ci
-    assert cr == res.cr
-    assert res.cr < 0.1
-
-
-def test_ahp_result_unpacking_and_attributes() -> None:
-    matrix = load_pairwise_matrix()
-    res = calculate_ahp()
-
-    assert isinstance(res, AHPResult)
-    assert isinstance(res, tuple)
-
-    weights, cr = res
-    assert np.array_equal(weights, res.weights)
-    assert cr == res.cr == res.consistency_ratio
-    assert res.ci == res.consistency_index
-    assert res.criteria == CRITERIA_IDS
-    assert list(res.weights_by_criterion.keys()) == list(CRITERIA_IDS)
-    assert sum(res.weights_by_criterion.values()) == pytest.approx(1.0, abs=1e-12)
-
-    assert calculate_ahp(DEFAULT_PAIRWISE_CSV) == res
-    assert calculate_ahp(str(DEFAULT_PAIRWISE_CSV)) == res
-    assert calculate_ahp(matrix) == res
-    assert calculate_ahp(matrix.tolist()) == res
-    assert compute_ahp() == res
-    assert get_baseline_ahp() == res
-    assert res == (weights, cr)
+    assert f"{hasil.cr:.8f}" == "0.00586460"
+    assert f"{hasil.cr:.4f}" == "0.0059"
+    assert hasil.lambda_max == pytest.approx(7.046447650146744, abs=1e-12)
+    assert hasil.ci == pytest.approx(0.007741275024457354, abs=1e-12)
+    assert lambda_maksimum == hasil.lambda_max
+    assert ci == hasil.ci
+    assert cr == hasil.cr
+    assert hasil.cr < 0.1
 
 
-def test_invalid_inputs_raise_value_error(tmp_path: Path) -> None:
+def test_hasil_ahp_bisa_diurai_dan_memiliki_atribut() -> None:
+    matriks = muat_matriks_perbandingan()
+    hasil = hitung_ahp()
+
+    assert isinstance(hasil, HasilAHP)
+    assert isinstance(hasil, tuple)
+
+    bobot, cr = hasil
+    assert np.array_equal(bobot, hasil.bobot)
+    assert cr == hasil.cr == hasil.rasio_konsistensi
+    assert hasil.ci == hasil.indeks_konsistensi
+    assert hasil.kriteria == ID_KRITERIA
+    assert list(hasil.bobot_per_kriteria.keys()) == list(ID_KRITERIA)
+    assert sum(hasil.bobot_per_kriteria.values()) == pytest.approx(1.0, abs=1e-12)
+
+    assert hitung_ahp(CSV_PERBANDINGAN_BAWAAN) == hasil
+    assert hitung_ahp(str(CSV_PERBANDINGAN_BAWAAN)) == hasil
+    assert hitung_ahp(matriks) == hasil
+    assert hitung_ahp(matriks.tolist()) == hasil
+    assert kalkulasi_ahp() == hasil
+    assert ambil_ahp_dasar() == hasil
+    assert hasil == (bobot, cr)
+
+
+def test_ahp_menolak_masukan_tidak_valid(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        normalize_pairwise_columns(np.ones((6, 6)))
-
-    with pytest.raises(ValueError):
-        normalize_pairwise_columns(np.ones(7))
-
-    bad_nan = np.ones((7, 7))
-    bad_nan[0, 0] = np.nan
-    with pytest.raises(ValueError):
-        calculate_weights(bad_nan)
+        normalisasi_kolom_perbandingan(np.ones((6, 6)))
 
     with pytest.raises(ValueError):
-        normalize_pairwise_columns(np.zeros((7, 7)))
+        normalisasi_kolom_perbandingan(np.ones(7))
 
-    matrix = load_pairwise_matrix()
+    matriks_nan = np.ones((7, 7))
+    matriks_nan[0, 0] = np.nan
     with pytest.raises(ValueError):
-        calculate_consistency(matrix, weights=[0.1, 0.2, 0.3])
-
-    with pytest.raises(ValueError):
-        calculate_consistency(matrix, weights=[0.0, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1])
+        hitung_bobot(matriks_nan)
 
     with pytest.raises(ValueError):
-        calculate_consistency(matrix, ri=0.0)
+        normalisasi_kolom_perbandingan(np.zeros((7, 7)))
+
+    matriks = muat_matriks_perbandingan()
+    with pytest.raises(ValueError):
+        hitung_konsistensi(matriks, bobot=[0.1, 0.2, 0.3])
 
     with pytest.raises(ValueError):
-        calculate_consistency(matrix, ri=-1.32)
+        hitung_konsistensi(matriks, bobot=[0.0, 0.2, 0.2, 0.2, 0.2, 0.1, 0.1])
 
-    bad_csv = tmp_path / "bad_ahp.csv"
-    bad_csv.write_text("criterion,C1,C2\nC1,1,2\n", encoding="utf-8")
     with pytest.raises(ValueError):
-        load_pairwise_matrix(bad_csv)
+        hitung_konsistensi(matriks, ri=0.0)
+
+    with pytest.raises(ValueError):
+        hitung_konsistensi(matriks, ri=-1.32)
+
+    csv_tidak_valid = tmp_path / "bad_ahp.csv"
+    csv_tidak_valid.write_text("criterion,C1,C2\nC1,1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        muat_matriks_perbandingan(csv_tidak_valid)
 
 
-def test_module_does_not_import_streamlit() -> None:
+def test_modul_tidak_mengimpor_streamlit() -> None:
     assert "streamlit" not in sys.modules
 
-    ahp_source = Path(__file__).resolve().parents[1] / "prototype" / "ahp.py"
-    tree = ast.parse(ahp_source.read_text(encoding="utf-8"))
-    imported_modules: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported_modules.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported_modules.add(node.module.split(".")[0])
+    kode_ahp = Path(__file__).resolve().parents[1] / "prototype" / "ahp.py"
+    pohon_sintaks = ast.parse(kode_ahp.read_text(encoding="utf-8"))
+    modul_diimpor: set[str] = set()
+    for simpul in ast.walk(pohon_sintaks):
+        if isinstance(simpul, ast.Import):
+            modul_diimpor.update(alias_impor.name.split(".")[0] for alias_impor in simpul.names)
+        elif isinstance(simpul, ast.ImportFrom) and simpul.module:
+            modul_diimpor.add(simpul.module.split(".")[0])
 
-    assert "streamlit" not in imported_modules
+    assert "streamlit" not in modul_diimpor
 
 
-def test_load_pairwise_matrix_accepts_utf8_with_bom(tmp_path: Path) -> None:
-    bom_csv = tmp_path / "ahp_pairwise_bom.csv"
-    bom_csv.write_text(
-        DEFAULT_PAIRWISE_CSV.read_text(encoding="utf-8"),
+def test_muat_matriks_perbandingan_terima_utf8_bom(tmp_path: Path) -> None:
+    csv_bom = tmp_path / "ahp_pairwise_bom.csv"
+    csv_bom.write_text(
+        CSV_PERBANDINGAN_BAWAAN.read_text(encoding="utf-8"),
         encoding="utf-8-sig",
     )
 
-    loaded = load_pairwise_matrix(bom_csv)
-    assert np.array_equal(loaded, load_pairwise_matrix(DEFAULT_PAIRWISE_CSV))
+    matriks_dimuat = muat_matriks_perbandingan(csv_bom)
+    assert np.array_equal(matriks_dimuat, muat_matriks_perbandingan(CSV_PERBANDINGAN_BAWAAN))

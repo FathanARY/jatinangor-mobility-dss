@@ -6,132 +6,131 @@ import sys
 
 import pytest
 
-from prototype.dashboard import build_dashboard_snapshot, load_reference_data
-from prototype.data import ALTERNATIVE_IDS
+from prototype.dashboard import muat_data_acuan, susun_ringkasan_dasbor
+from prototype.data import ID_ALTERNATIF
 from prototype.spatial import (
-    DEFAULT_CORRIDOR_NODES_CSV,
-    DEFAULT_CORRIDOR_TRANSFERS_CSV,
-    JATINANGOR_LAT_BOUNDS,
-    JATINANGOR_LON_BOUNDS,
-    build_node_inspection,
-    build_spatial_recommendation,
-    load_corridor_nodes,
-    load_corridor_transfers,
+    BATAS_BUJUR_JATINANGOR,
+    BATAS_LINTANG_JATINANGOR,
+    CSV_ALUR_KORIDOR,
+    CSV_SIMPUL_KORIDOR,
+    buat_detail_simpul,
+    buat_rekomendasi_spasial,
+    muat_alur_koridor,
+    muat_simpul_koridor,
 )
 
 
-def test_spatial_module_does_not_import_streamlit_or_pydeck() -> None:
+def test_modul_spasial_tanpa_streamlit_dan_pydeck() -> None:
     assert "streamlit" not in sys.modules
     assert "pydeck" not in sys.modules
 
-    source = Path(__file__).resolve().parents[1] / "prototype" / "spatial.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    imported: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported.add(node.module.split(".")[0])
+    sumber = Path(__file__).resolve().parents[1] / "prototype" / "spatial.py"
+    pohon_sintaks = ast.parse(sumber.read_text(encoding="utf-8"))
+    modul_diimpor: set[str] = set()
+    for simpul in ast.walk(pohon_sintaks):
+        if isinstance(simpul, ast.Import):
+            modul_diimpor.update(nama_impor.name.split(".")[0] for nama_impor in simpul.names)
+        elif isinstance(simpul, ast.ImportFrom) and simpul.module:
+            modul_diimpor.add(simpul.module.split(".")[0])
 
-    assert "streamlit" not in imported
-    assert "pydeck" not in imported
+    assert "streamlit" not in modul_diimpor
+    assert "pydeck" not in modul_diimpor
 
 
-def test_load_corridor_nodes_and_transfers_integrity() -> None:
-    nodes = load_corridor_nodes(DEFAULT_CORRIDOR_NODES_CSV)
-    assert len(nodes) == 12
-    node_ids = [n["node_id"] for n in nodes]
-    assert node_ids == [f"N{i}" for i in range(1, 13)]
-    assert all("cileunyi" not in n["name"].lower() for n in nodes)
+def test_integritas_simpul_dan_alur_koridor() -> None:
+    daftar_simpul = muat_simpul_koridor(CSV_SIMPUL_KORIDOR)
+    assert len(daftar_simpul) == 12
+    daftar_id_simpul = [simpul["node_id"] for simpul in daftar_simpul]
+    assert daftar_id_simpul == [f"N{nomor}" for nomor in range(1, 13)]
+    assert all("cileunyi" not in simpul["name"].lower() for simpul in daftar_simpul)
 
-    by_id = {n["node_id"]: n for n in nodes}
-    # Verifikasi koordinat aktual arteri Jatinangor dari pengguna
-    assert by_id["N1"]["latitude"] == pytest.approx(-6.935724173901752, abs=1e-9)
-    assert by_id["N1"]["longitude"] == pytest.approx(107.76452678126309, abs=1e-9)
-    assert by_id["N7"]["latitude"] == pytest.approx(-6.9339719167831735, abs=1e-9)
-    assert by_id["N8"]["latitude"] == pytest.approx(-6.932294917232023, abs=1e-9)
-    assert by_id["N9"]["name"] == "Arnes Shuttle Jatinangor"
-    assert by_id["N10"]["name"] == "Lintas Shuttle Jatinangor"
-    assert by_id["N10"]["latitude"] == pytest.approx(-6.932818373280189, abs=1e-9)
-    assert by_id["N11"]["name"] == "Bhisa Shuttle Jatinangor"
-    assert by_id["N11"]["latitude"] == pytest.approx(-6.932584302094137, abs=1e-9)
+    simpul_per_id = {simpul["node_id"]: simpul for simpul in daftar_simpul}
+    assert simpul_per_id["N1"]["latitude"] == pytest.approx(-6.935724173901752, abs=1e-9)
+    assert simpul_per_id["N1"]["longitude"] == pytest.approx(107.76452678126309, abs=1e-9)
+    assert simpul_per_id["N7"]["latitude"] == pytest.approx(-6.9339719167831735, abs=1e-9)
+    assert simpul_per_id["N8"]["latitude"] == pytest.approx(-6.932294917232023, abs=1e-9)
+    assert simpul_per_id["N9"]["name"] == "Arnes Shuttle Jatinangor"
+    assert simpul_per_id["N10"]["name"] == "Lintas Shuttle Jatinangor"
+    assert simpul_per_id["N10"]["latitude"] == pytest.approx(-6.932818373280189, abs=1e-9)
+    assert simpul_per_id["N11"]["name"] == "Bhisa Shuttle Jatinangor"
+    assert simpul_per_id["N11"]["latitude"] == pytest.approx(-6.932584302094137, abs=1e-9)
 
-    for node in nodes:
-        assert JATINANGOR_LAT_BOUNDS[0] <= node["latitude"] <= JATINANGOR_LAT_BOUNDS[1]
-        assert JATINANGOR_LON_BOUNDS[0] <= node["longitude"] <= JATINANGOR_LON_BOUNDS[1]
-        assert node["modes"]
+    lintang_min, lintang_maks = BATAS_LINTANG_JATINANGOR
+    bujur_min, bujur_maks = BATAS_BUJUR_JATINANGOR
+    for simpul in daftar_simpul:
+        assert lintang_min <= simpul["latitude"] <= lintang_maks
+        assert bujur_min <= simpul["longitude"] <= bujur_maks
+        assert simpul["modes"]
 
-    transfers = load_corridor_transfers(
-        DEFAULT_CORRIDOR_TRANSFERS_CSV,
-        valid_node_ids=node_ids,
+    daftar_alur = muat_alur_koridor(
+        CSV_ALUR_KORIDOR,
+        id_simpul_valid=daftar_id_simpul,
     )
-    covered_alts = {t["alternative"] for t in transfers}
-    assert covered_alts == set(ALTERNATIVE_IDS)
-    for t in transfers:
-        assert t["from_node"] in node_ids
-        assert t["to_node"] in node_ids
-        assert t["from_node"] != t["to_node"]
+    alternatif_tercakup = {alur["alternative"] for alur in daftar_alur}
+    assert alternatif_tercakup == set(ID_ALTERNATIF)
+    for alur in daftar_alur:
+        assert alur["from_node"] in daftar_id_simpul
+        assert alur["to_node"] in daftar_id_simpul
+        assert alur["from_node"] != alur["to_node"]
 
 
-def test_spatial_loaders_reject_invalid_coordinates_and_unknown_nodes(
+def test_pembaca_menolak_koordinat_dan_simpul_tidak_valid(
     tmp_path: Path,
 ) -> None:
-    bad_nodes = tmp_path / "bad_nodes.csv"
-    bad_nodes.write_text(
+    csv_simpul_tidak_valid = tmp_path / "bad_nodes.csv"
+    csv_simpul_tidak_valid.write_text(
         "node_id,short_label,name,modes,zone,latitude,longitude,corridor_role,description\n"
         "N1,N1,Luar Jatinangor,Bus,Zona,-6.2000,106.8000,Role,Desc\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="di luar rentang"):
-        load_corridor_nodes(bad_nodes)
+        muat_simpul_koridor(csv_simpul_tidak_valid)
 
-    bad_transfers = tmp_path / "bad_transfers.csv"
-    bad_transfers.write_text(
+    csv_alur_tidak_valid = tmp_path / "bad_transfers.csv"
+    csv_alur_tidak_valid.write_text(
         "alternative,transfer_id,from_node,to_node,transfer_type,phase,action_summary\n"
         "A1,T1,N1,N99,Drop-off,Fase 1,Test\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="N99"):
-        load_corridor_transfers(bad_transfers, valid_node_ids=("N1", "N2"))
+        muat_alur_koridor(csv_alur_tidak_valid, id_simpul_valid=("N1", "N2"))
 
 
-def test_spatial_recommendation_shifts_between_s0_s1_and_edited_s1() -> None:
-    alternatives, _, benefit_mask, paper_matrix = load_reference_data()
-    nodes = load_corridor_nodes()
-    transfers = load_corridor_transfers(valid_node_ids=[n["node_id"] for n in nodes])
+def test_rekomendasi_berubah_menurut_skenario_dan_edit() -> None:
+    alternatif, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    daftar_simpul = muat_simpul_koridor()
+    daftar_alur = muat_alur_koridor(id_simpul_valid=[simpul["node_id"] for simpul in daftar_simpul])
 
-    # S0 baseline: pemenang A5 (paket terpadu -> seluruh 12 titik aktif)
-    snap_s0 = build_dashboard_snapshot(
-        paper_matrix,
+    hasil_s0 = susun_ringkasan_dasbor(
+        matriks_paper,
         "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
+        alternatif=alternatif,
+        simpul_koridor=daftar_simpul,
+        alur_koridor=daftar_alur,
     )
-    assert snap_s0.spatial is not None
-    assert snap_s0.spatial.recommended_alternatives == ("A5",)
-    assert snap_s0.spatial.displayed_alternatives == ("A5",)
-    assert snap_s0.spatial.is_preview is False
-    assert snap_s0.spatial.is_top_tie is False
-    assert snap_s0.spatial.active_node_ids == tuple(f"N{i}" for i in range(1, 13))
-    assert snap_s0.spatial.total_visible_nodes == 12
-    assert len(snap_s0.spatial.transfer_records) == 11
+    assert hasil_s0.peta is not None
+    assert hasil_s0.peta.alternatif_rekomendasi == ("A5",)
+    assert hasil_s0.peta.alternatif_tampil == ("A5",)
+    assert hasil_s0.peta.sedang_pratinjau is False
+    assert hasil_s0.peta.peringkat_pertama_seri is False
+    assert hasil_s0.peta.id_simpul_aktif == tuple(f"N{nomor}" for nomor in range(1, 13))
+    assert hasil_s0.peta.jumlah_simpul_tampil == 12
+    assert len(hasil_s0.peta.data_alur) == 11
 
-    # S1 biaya: pemenang A2 (trotoar & penyeberangan -> 8 titik utama pedestrian)
-    snap_s1 = build_dashboard_snapshot(
-        paper_matrix,
+    hasil_s1 = susun_ringkasan_dasbor(
+        matriks_paper,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
+        alternatif=alternatif,
+        simpul_koridor=daftar_simpul,
+        alur_koridor=daftar_alur,
     )
-    assert snap_s1.spatial is not None
-    assert snap_s1.spatial.recommended_alternatives == ("A2",)
-    assert snap_s1.spatial.active_node_ids == (
+    assert hasil_s1.peta is not None
+    assert hasil_s1.peta.alternatif_rekomendasi == ("A2",)
+    assert hasil_s1.peta.id_simpul_aktif == (
         "N2",
         "N3",
         "N4",
@@ -141,130 +140,88 @@ def test_spatial_recommendation_shifts_between_s0_s1_and_edited_s1() -> None:
         "N8",
         "N12",
     )
-    assert len(snap_s1.spatial.transfer_records) == 7
-    inactive_ids = [
-        rec["node_id"] for rec in snap_s1.spatial.node_records if not rec["is_active"]
+    assert len(hasil_s1.peta.data_alur) == 7
+    id_simpul_nonaktif = [
+        simpul["node_id"] for simpul in hasil_s1.peta.data_simpul if not simpul["is_active"]
     ]
-    assert inactive_ids == ["N1", "N9", "N10", "N11"]
+    assert id_simpul_nonaktif == ["N1", "N9", "N10", "N11"]
 
-    # S1 dengan A5/C6 diubah 5 -> 1: pemenang kembali A5 (skor 1.0000 -> seluruh 12 titik)
-    edited = paper_matrix.copy()
-    edited[4, 5] = 1.0
-    snap_s1_edited = build_dashboard_snapshot(
-        edited,
+    matriks_edit = matriks_paper.copy()
+    matriks_edit[4, 5] = 1.0
+    hasil_s1_edit = susun_ringkasan_dasbor(
+        matriks_edit,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
+        alternatif=alternatif,
+        simpul_koridor=daftar_simpul,
+        alur_koridor=daftar_alur,
     )
-    assert snap_s1_edited.spatial is not None
-    assert snap_s1_edited.spatial.recommended_alternatives == ("A5",)
-    assert len(snap_s1_edited.spatial.active_node_ids) == 12
+    assert hasil_s1_edit.peta is not None
+    assert hasil_s1_edit.peta.alternatif_rekomendasi == ("A5",)
+    assert len(hasil_s1_edit.peta.id_simpul_aktif) == 12
 
 
-def test_spatial_mode_filtering_isolates_bus_angkot_and_shuttle_bus() -> None:
-    alternatives, _, benefit_mask, paper_matrix = load_reference_data()
-    nodes = load_corridor_nodes()
-    transfers = load_corridor_transfers(valid_node_ids=[n["node_id"] for n in nodes])
+def test_filter_memisahkan_bus_angkot_dan_shuttle() -> None:
+    alternatif, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    daftar_simpul = muat_simpul_koridor()
+    daftar_alur = muat_alur_koridor(id_simpul_valid=[simpul["node_id"] for simpul in daftar_simpul])
 
-    snap_bus = build_dashboard_snapshot(
-        paper_matrix,
-        "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
-        mode_filter="Bus",
-    )
-    assert snap_bus.spatial is not None
-    assert [r["node_id"] for r in snap_bus.spatial.node_records] == [
-        "N2",
-        "N3",
-        "N5",
-        "N7",
-        "N8",
-    ]
-    assert snap_bus.spatial.total_visible_nodes == 5
-
-    snap_shuttle = build_dashboard_snapshot(
-        paper_matrix,
-        "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
-        mode_filter="Shuttle Bus",
-    )
-    assert snap_shuttle.spatial is not None
-    assert [r["node_id"] for r in snap_shuttle.spatial.node_records] == [
-        "N9",
-        "N10",
-        "N11",
-    ]
-    assert snap_shuttle.spatial.total_visible_nodes == 3
-
-    snap_angkot = build_dashboard_snapshot(
-        paper_matrix,
-        "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        alternatives=alternatives,
-        corridor_nodes=nodes,
-        corridor_transfers=transfers,
-        mode_filter="Angkot",
-    )
-    assert snap_angkot.spatial is not None
-    assert [r["node_id"] for r in snap_angkot.spatial.node_records] == [
-        "N1",
-        "N2",
-        "N4",
-        "N5",
-        "N6",
-        "N7",
-        "N8",
-        "N12",
-    ]
-    assert snap_angkot.spatial.total_visible_nodes == 8
+    simpul_per_moda = {
+        "Bus": ["N2", "N3", "N5", "N7", "N8"],
+        "Shuttle Bus": ["N9", "N10", "N11"],
+        "Angkot": ["N1", "N2", "N4", "N5", "N6", "N7", "N8", "N12"],
+    }
+    for moda, id_simpul_harapan in simpul_per_moda.items():
+        hasil = susun_ringkasan_dasbor(
+            matriks_paper,
+            "S0",
+            penanda_manfaat,
+            matriks_paper=matriks_paper,
+            alternatif=alternatif,
+            simpul_koridor=daftar_simpul,
+            alur_koridor=daftar_alur,
+            filter_moda=moda,
+        )
+        assert hasil.peta is not None
+        assert [simpul["node_id"] for simpul in hasil.peta.data_simpul] == id_simpul_harapan
+        assert hasil.peta.jumlah_simpul_tampil == len(id_simpul_harapan)
 
 
-def test_spatial_recommendation_handles_preview_and_tied_rank_one() -> None:
-    alternatives, _, _, _ = load_reference_data()
-    nodes = load_corridor_nodes()
-    transfers = load_corridor_transfers(valid_node_ids=[n["node_id"] for n in nodes])
-    scores = {"A1": 0.85, "A2": 0.60, "A3": 0.50, "A4": 0.70, "A5": 0.85}
-    ranks = {"A1": 1, "A2": 4, "A3": 5, "A4": 3, "A5": 1}
+def test_rekomendasi_mendukung_pratinjau_dan_peringkat_seri() -> None:
+    alternatif, _, _, _ = muat_data_acuan()
+    daftar_simpul = muat_simpul_koridor()
+    daftar_alur = muat_alur_koridor(id_simpul_valid=[simpul["node_id"] for simpul in daftar_simpul])
+    skor = {"A1": 0.85, "A2": 0.60, "A3": 0.50, "A4": 0.70, "A5": 0.85}
+    peringkat = {"A1": 1, "A2": 4, "A3": 5, "A4": 3, "A5": 1}
 
-    tied = build_spatial_recommendation(
+    hasil_seri = buat_rekomendasi_spasial(
         ("A1", "A5"),
-        scores,
-        ranks,
-        alternatives,
-        nodes,
-        transfers,
+        skor,
+        peringkat,
+        alternatif,
+        daftar_simpul,
+        daftar_alur,
     )
-    assert tied.is_top_tie is True
-    assert tied.is_preview is False
-    assert "seri" in tied.headline.lower()
-    assert tied.displayed_alternatives == ("A1", "A5")
-    assert len(tied.transfer_records) == 17  # 6 segmen A1 + 11 segmen A5
+    assert hasil_seri.peringkat_pertama_seri is True
+    assert hasil_seri.sedang_pratinjau is False
+    assert "seri" in hasil_seri.judul.lower()
+    assert hasil_seri.alternatif_tampil == ("A1", "A5")
+    assert len(hasil_seri.data_alur) == 17
 
-    preview = build_spatial_recommendation(
+    hasil_pratinjau = buat_rekomendasi_spasial(
         ("A5",),
         {"A1": 0.23, "A2": 0.59, "A3": 0.25, "A4": 0.45, "A5": 0.8665},
         {"A1": 5, "A2": 2, "A3": 4, "A4": 3, "A5": 1},
-        alternatives,
-        nodes,
-        transfers,
-        preview_alternative_id="A4",
+        alternatif,
+        daftar_simpul,
+        daftar_alur,
+        id_alternatif_pratinjau="A4",
     )
-    assert preview.is_preview is True
-    assert preview.recommended_alternatives == ("A5",)
-    assert preview.displayed_alternatives == ("A4",)
-    assert preview.active_node_ids == (
+    assert hasil_pratinjau.sedang_pratinjau is True
+    assert hasil_pratinjau.alternatif_rekomendasi == ("A5",)
+    assert hasil_pratinjau.alternatif_tampil == ("A4",)
+    assert hasil_pratinjau.id_simpul_aktif == (
         "N2",
         "N3",
         "N5",
@@ -277,18 +234,20 @@ def test_spatial_recommendation_handles_preview_and_tied_rank_one() -> None:
     )
 
 
-def test_build_node_inspection_lists_related_packages_ordered_by_rank() -> None:
-    alternatives, _, _, _ = load_reference_data()
-    nodes = load_corridor_nodes()
-    transfers = load_corridor_transfers(valid_node_ids=[n["node_id"] for n in nodes])
-    scores = {"A1": 0.2314, "A2": 0.5911, "A3": 0.2532, "A4": 0.4585, "A5": 0.8665}
-    ranks = {"A1": 5, "A2": 2, "A3": 4, "A4": 3, "A5": 1}
+def test_detail_simpul_mengurutkan_paket_menurut_peringkat() -> None:
+    alternatif, _, _, _ = muat_data_acuan()
+    daftar_simpul = muat_simpul_koridor()
+    daftar_alur = muat_alur_koridor(id_simpul_valid=[simpul["node_id"] for simpul in daftar_simpul])
+    skor = {"A1": 0.2314, "A2": 0.5911, "A3": 0.2532, "A4": 0.4585, "A5": 0.8665}
+    peringkat = {"A1": 5, "A2": 2, "A3": 4, "A4": 3, "A5": 1}
 
-    detail = build_node_inspection("N8", nodes, transfers, alternatives, scores, ranks, ("A5",))
-    assert detail["node_id"] == "N8"
-    assert detail["modes"] == "Bus & Angkot"
-    assert detail["is_active"] is True
-    assert [row["Alternatif"] for row in detail["package_rows"]] == [
+    detail_simpul = buat_detail_simpul(
+        "N8", daftar_simpul, daftar_alur, alternatif, skor, peringkat, ("A5",)
+    )
+    assert detail_simpul["node_id"] == "N8"
+    assert detail_simpul["modes"] == "Bus & Angkot"
+    assert detail_simpul["is_active"] is True
+    assert [baris["Alternatif"] for baris in detail_simpul["package_rows"]] == [
         "A5",
         "A2",
         "A4",
@@ -297,15 +256,15 @@ def test_build_node_inspection_lists_related_packages_ordered_by_rank() -> None:
     ]
 
 
-def test_spatial_recommendation_hidden_when_input_invalid() -> None:
-    _, _, benefit_mask, paper_matrix = load_reference_data()
-    invalid = paper_matrix.copy()
-    invalid[1, 3] = 9.0
-    snap = build_dashboard_snapshot(
-        invalid,
+def test_rekomendasi_spasial_disembunyikan_saat_input_tidak_valid() -> None:
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    matriks_tidak_valid = matriks_paper.copy()
+    matriks_tidak_valid[1, 3] = 9.0
+    hasil = susun_ringkasan_dasbor(
+        matriks_tidak_valid,
         "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
-    assert snap.validation_errors
-    assert snap.spatial is None
+    assert hasil.kesalahan_validasi
+    assert hasil.peta is None

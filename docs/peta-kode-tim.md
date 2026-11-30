@@ -30,22 +30,22 @@ Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. E
 
 | File | Peran | Fungsi Utama | Input → Output Singkat |
 |---|---|---|---|
-| `data.py` | Role 1 | `load_alternatives()`, `load_criteria()`, `load_benefit_mask()`, `load_performance()`, `validate_performance()`, `reset_performance()` | CSV `data/` → list dict, mask boolean, matriks kinerja, dan daftar error validasi (mendukung kriteria kustom `C8+`). |
-| `ahp.py` | Role 2 | `load_pairwise_matrix()`, `calculate_ahp()`, `calculate_ahp_dynamic()`, `get_random_index()` | `ahp_pairwise.csv` (atau matriks $n \times n$ dinamis) → `AHPResult` berisi `(weights, cr)` + `.lambda_max`, `.ci`. |
-| `scenarios.py` | Role 2 | `active_weights(scenario_id, baseline, criteria_ids=...)`, `scenario_note()` | ID skenario (`S0`–`S3`) + bobot baseline → vektor bobot aktif berjumlah `1.0` (ikut menskalakan kriteria kustom jika ada). |
-| `ranking.py` | Role 3 | `topsis_scores()`, `saw_scores()`, `rank_scores()` | `(matrix, weights, benefit_mask)` → skor `(5,)` dan dict peringkat `{"A1": {"score": ..., "rank": ...}, ...}`. |
-| `spatial.py` | Role 4 | `load_corridor_nodes()`, `load_corridor_transfers()`, `build_spatial_recommendation()`, `build_node_inspection()` | CSV spasial + hasil TOPSIS + filter moda → koordinat titik & busur siap-render untuk peta koridor Jatinangor. |
-| `dashboard.py` | Role 4 | `build_editor_rows()`, `extract_matrix_from_rows()`, `build_dashboard_snapshot()`, `build_active_criteria_context()`, `format_*()` | Matriks editor, skenario, & kriteria kustom → `DashboardSnapshot` lengkap + baris tabel/grafik 4 desimal + label paket sehari-hari. |
-| `app.py` | Role 4 | `render_dashboard()` | Interaksi browser → editor 5×$n$, panel kriteria kustom `C8–C15`, pilih S0–S3, tabel TOPSIS/SAW, grafik, peta PyDeck, dan tombol reset. |
+| `data.py` | Role 1 | `muat_alternatif()`, `muat_kriteria()`, `muat_penanda_manfaat()`, `muat_kinerja()`, `validasi_kinerja()`, `reset_kinerja()` | CSV `data/` → list dict, mask boolean, matriks kinerja, dan daftar error validasi (mendukung kriteria kustom `C8+`). |
+| `ahp.py` | Role 2 | `muat_matriks_perbandingan()`, `hitung_ahp()`, `hitung_ahp_dinamis()`, `ambil_indeks_acak()` | `ahp_pairwise.csv` (atau matriks $n \times n$ dinamis) → `HasilAHP` berisi `(bobot, cr)` + `.lambda_max`, `.ci`. |
+| `scenarios.py` | Role 2 | `bobot_aktif(id_skenario, bobot_dasar, id_kriteria=...)`, `catatan_skenario()` | ID skenario (`S0`–`S3`) + bobot dasar → vektor bobot aktif berjumlah `1.0` (ikut menskalakan kriteria kustom jika ada). |
+| `ranking.py` | Role 3 | `skor_topsis()`, `skor_saw()`, `urutkan_skor()` | `(matriks, bobot, penanda_manfaat)` → skor `(5,)` dan dict peringkat `{"A1": {"score": ..., "rank": ...}, ...}`. |
+| `spatial.py` | Role 4 | `muat_simpul_koridor()`, `muat_alur_koridor()`, `buat_rekomendasi_spasial()`, `buat_detail_simpul()` | CSV spasial + hasil TOPSIS + filter moda → koordinat titik & busur siap-render untuk peta koridor Jatinangor. |
+| `dashboard.py` | Role 4 | `susun_baris_editor()`, `ambil_matriks_dari_baris()`, `susun_ringkasan_dasbor()`, `susun_kriteria_aktif()`, `format_*()` | Matriks editor, skenario, & kriteria kustom → `RingkasanDasbor` lengkap + baris tabel/grafik 4 desimal + label paket sehari-hari. |
+| `app.py` | Role 4 | `tampilkan_dasbor()` | Interaksi browser → editor 5×$n$, panel kriteria kustom `C8–C15`, pilih S0–S3, tabel TOPSIS/SAW, grafik, peta PyDeck, dan tombol reset. |
 
 ---
 
 ## 3. Bagian yang Kelihatan Rumit (Padahal Intinya Sederhana)
 
-1. **`class AHPResult(tuple)` di `ahp.py`:** Terlihat panjang karena memakai `__new__` dan banyak `@property`. Fungsinya hanya agar hasil AHP bisa dipakai dua gaya: `weights, cr = calculate_ahp()` **atau** `res.weights`, `res.cr`, `res.lambda_max`.
+1. **`class HasilAHP(tuple)` di `ahp.py`:** Terlihat panjang karena memakai `__new__` dan banyak `@property`. Fungsinya hanya agar hasil AHP bisa dipakai dua gaya: `bobot, cr = hitung_ahp()` **atau** `hasil.bobot`, `hasil.cr`, `hasil.lambda_max`.
 2. **Validasi berlapis di `data.py` dan `ranking.py`:** Banyak `try/except` bukan rumus DSS, melainkan pagar supaya sel kosong, huruf, `NaN`, atau angka ekstrem dari editor mengembalikan **pesan error per sel** alih-alih membuat aplikasi crash.
 3. **Pembulatan 4 desimal:** Semua perhitungan internal memakai float penuh. Pembulatan 4 desimal hanya dilakukan di fungsi `format_*` dan pembuat grafik di `dashboard.py`.
-4. **Label paket sehari-hari di `dashboard.py`:** `data/alternatives.csv` tetap memakai istilah asli Paper UTS, sementara `load_reference_data()` di `dashboard.py` memetakan nama tampilan sehari-hari (`Gabungan empat paket (A1–A4)`, `Trotoar dan tempat menyeberang`, dll.) khusus untuk UI.
+4. **Label paket sehari-hari di `dashboard.py`:** `data/alternatives.csv` tetap memakai istilah asli Paper UTS, sementara `muat_data_acuan()` di `dashboard.py` memetakan nama tampilan sehari-hari (`Gabungan empat paket (A1–A4)`, `Trotoar dan tempat menyeberang`, dll.) khusus untuk UI.
 
 ---
 

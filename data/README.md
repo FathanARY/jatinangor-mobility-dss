@@ -23,12 +23,12 @@ Dataset utama MCDM lahir dari rangkaian riset UTS pada direktori induk mata kuli
 
 | Berkas di Repo | Sumber | Dibaca oleh Modul | Fungsi Utama |
 |---|---|---|---|
-| `data/alternatives.csv` | Paper UTS Tabel II | `prototype/data.py` | `load_alternatives()` |
-| `data/criteria.csv` | Paper UTS Tabel III | `prototype/data.py` | `load_criteria()`, `load_benefit_mask()` |
-| `data/ahp_pairwise.csv` | Paper UTS §IV.C (persamaan 7×7 tak bernomor) | `prototype/ahp.py` | `load_pairwise_matrix()`, `calculate_ahp()` |
-| `data/performance.csv` | Paper UTS Tabel IV | `prototype/data.py` | `load_performance()`, `reset_performance()` |
-| `data/corridor_nodes.csv` | Landmark publik koridor Jl. Raya Jatinangor | `prototype/spatial.py` | `load_corridor_nodes()` |
-| `data/corridor_transfers.csv` | Pemetaan konseptual segmen tiap paket A1–A5 | `prototype/spatial.py` | `load_corridor_transfers()` |
+| `data/alternatives.csv` | Paper UTS Tabel II | `prototype/data.py` | `muat_alternatif()` |
+| `data/criteria.csv` | Paper UTS Tabel III | `prototype/data.py` | `muat_kriteria()`, `muat_penanda_manfaat()` |
+| `data/ahp_pairwise.csv` | Paper UTS §IV.C (persamaan 7×7 tak bernomor) | `prototype/ahp.py` | `muat_matriks_perbandingan()`, `hitung_ahp()` |
+| `data/performance.csv` | Paper UTS Tabel IV | `prototype/data.py` | `muat_kinerja()`, `reset_kinerja()` |
+| `data/corridor_nodes.csv` | Landmark publik koridor Jl. Raya Jatinangor | `prototype/spatial.py` | `muat_simpul_koridor()` |
+| `data/corridor_transfers.csv` | Pemetaan konseptual segmen tiap paket A1–A5 | `prototype/spatial.py` | `muat_alur_koridor()` |
 | `tests/fixtures/expected_rankings.csv` | Paper UTS Tabel V & VI (TOPSIS S0–S3, SAW S0) | `tests/test_ranking_integration.py`, `tests/test_fixture_regression.py` | Verifikasi regresi 4 desimal & peringkat |
 
 ---

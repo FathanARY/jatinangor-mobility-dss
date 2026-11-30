@@ -1,17 +1,3 @@
-"""Audit: hitung ulang semua angka dari data/*.csv, bandingkan dengan angka paper.
-
-Jalankan dari root repo:
-
-    python tools/audit_paper_vs_repo.py
-
-Paper UTS adalah artefak di luar repo ini. Skrip mencari berkasnya di beberapa
-lokasi lazim; jika tidak ketemu, berikan path-nya secara eksplisit:
-
-    python tools/audit_paper_vs_repo.py --paper /path/ke/paper-dss-jatinangor-ieee.md
-
-Exit 0 = semua cocok. Exit 1 = ada mismatch (dicetak).
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -21,77 +7,24 @@ from pathlib import Path
 
 import numpy as np
 
-REPO = Path(__file__).resolve().parent.parent
-DATA = REPO / "data"
+AKAR_REPO = Path(__file__).resolve().parent.parent
+DIREKTORI_DATA = AKAR_REPO / "data"
 
-#: Nama berkas paper yang dibandingkan dengan isi repo.
-PAPER_FILENAME = "paper-dss-jatinangor-ieee.md"
+NAMA_BERKAS_PAPER = "paper-dss-jatinangor-ieee.md"
 
-#: Lokasi paper yang dicoba otomatis. Paper adalah artefak di luar repo ini,
-#: jadi tidak ada jalur tunggal yang selalu benar; semuanya hanya tebakan awal.
-PAPER_CANDIDATES = (
-    REPO.parent / "paper-ieee" / PAPER_FILENAME,
-    REPO.parent.parent / "paper-ieee" / PAPER_FILENAME,
-    REPO.parent.parent.parent / "paper-ieee" / PAPER_FILENAME,
-    REPO / "docs" / PAPER_FILENAME,
+KANDIDAT_PAPER = (
+    AKAR_REPO.parent / "paper-ieee" / NAMA_BERKAS_PAPER,
+    AKAR_REPO.parent.parent / "paper-ieee" / NAMA_BERKAS_PAPER,
+    AKAR_REPO.parent.parent.parent / "paper-ieee" / NAMA_BERKAS_PAPER,
+    AKAR_REPO / "docs" / NAMA_BERKAS_PAPER,
 )
 
-#: Diisi oleh resolve_paper_path() sebelum audit dijalankan.
-PAPER_PATH: Path = Path()
+JALUR_PAPER: Path = Path()
 
+DAFTAR_GAGAL: list[str] = []
+JUMLAH_CEK = 0
 
-def resolve_paper_path(explicit: str | None = None) -> Path:
-    """Temukan berkas paper, atau hentikan dengan pesan yang bisa ditindaklanjuti."""
-    if explicit:
-        path = Path(explicit).expanduser().resolve()
-        if not path.is_file():
-            raise SystemExit(f"Paper tidak ditemukan di path yang diberikan: {path}")
-        return path
-
-    for candidate in PAPER_CANDIDATES:
-        if candidate.is_file():
-            return candidate.resolve()
-
-    tried = "\n".join(f"  - {c}" for c in PAPER_CANDIDATES)
-    raise SystemExit(
-        "Paper UTS tidak ditemukan. Skrip ini membandingkan data repo dengan "
-        "naskah paper, dan naskah itu berada di luar repo.\n"
-        f"Lokasi yang dicoba:\n{tried}\n\n"
-        "Berikan path-nya secara eksplisit:\n"
-        f"  python tools/audit_paper_vs_repo.py --paper /path/ke/{PAPER_FILENAME}"
-    )
-
-FAILS: list[str] = []
-CHECKS = 0
-
-
-def check(label: str, got, want, tol: float = 0.0) -> None:
-    global CHECKS
-    CHECKS += 1
-    if isinstance(want, float) or isinstance(got, float):
-        ok = abs(float(got) - float(want)) <= tol
-    else:
-        ok = got == want
-    if not ok:
-        FAILS.append(f"{label}\n    got  = {got!r}\n    want = {want!r}")
-
-
-def read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(encoding="utf-8-sig", newline="") as fh:
-        return list(csv.DictReader(fh))
-
-
-# ---------------------------------------------------------------- AHP pairwise
-def load_pairwise() -> np.ndarray:
-    rows = read_csv(DATA / "ahp_pairwise.csv")
-    return np.array(
-        [[float(r[c]) for c in (f"C{i}" for i in range(1, 8))] for r in rows],
-        dtype=float,
-    )
-
-
-# Paper, lines 208-218 (matriks A)
-PAPER_A = np.array(
+MATRIKS_A_PAPER = np.array(
     [
         [1, 2, 1, 0.5, 2, 3, 3],
         [0.5, 1, 0.5, 0.333, 1, 2, 2],
@@ -104,33 +37,7 @@ PAPER_A = np.array(
     dtype=float,
 )
 
-
-def ahp_weights(matrix: np.ndarray) -> np.ndarray:
-    """Paper, lines 222-224: rata-rata normalisasi kolom."""
-    normalized = matrix / matrix.sum(axis=0)
-    return normalized.mean(axis=1)
-
-
-def ahp_cr(matrix: np.ndarray, weights: np.ndarray) -> tuple[float, float, float]:
-    """Paper, lines 228-232."""
-    n = matrix.shape[0]
-    lambda_max = float(np.mean((matrix @ weights) / weights))
-    ci = (lambda_max - n) / (n - 1)
-    ri = 1.32
-    return lambda_max, ci, ci / ri
-
-
-# ---------------------------------------------------------------- performance
-def load_performance() -> np.ndarray:
-    rows = read_csv(DATA / "performance.csv")
-    return np.array(
-        [[float(r[c]) for c in (f"C{i}" for i in range(1, 8))] for r in rows],
-        dtype=float,
-    )
-
-
-# Paper, lines 240-246 (Tabel IV)
-PAPER_X = np.array(
+MATRIKS_X_PAPER = np.array(
     [
         [68.5, 185.0, 52.0, 3.2, 65.0, 2.0, 4.0],
         [78.0, 210.0, 88.0, 1.8, 45.0, 3.0, 4.0],
@@ -141,259 +48,366 @@ PAPER_X = np.array(
     dtype=float,
 )
 
-# Paper, Tabel III: C1 cost, C2 cost, C3 benefit, C4 cost, C5 benefit, C6 cost, C7 benefit
-BENEFIT_MASK = np.array([False, False, True, False, True, False, True])
+PENANDA_MANFAAT = np.array([False, False, True, False, True, False, True])
 
-
-# ---------------------------------------------------------------- scenarios
-def scenario_weights(base: np.ndarray, scenario: str) -> np.ndarray:
-    """Paper, lines 282-285 + Tabel di model-reference."""
-    fixed: dict[str, dict[int, float]] = {
-        # index -> bobot tetap (0-based)
-        "S0": {},
-        "S1": {5: 0.25, 6: 0.05},   # C6, C7
-        "S2": {0: 0.40},            # C1
-        "S3": {2: 0.30, 3: 0.30},   # C3, C4
-    }
-    totals = {"S0": None, "S1": 0.70, "S2": 0.60, "S3": 0.40}
-    if scenario == "S0":
-        return base.copy()
-
-    w = np.zeros(7)
-    fixed_idx = fixed[scenario]
-    for idx, value in fixed_idx.items():
-        w[idx] = value
-    free = [i for i in range(7) if i not in fixed_idx]
-    remaining = totals[scenario]
-    free_total = base[free].sum()
-    for i in free:
-        w[i] = base[i] / free_total * remaining
-    return w
-
-
-# ---------------------------------------------------------------- TOPSIS / SAW
-def topsis(x: np.ndarray, w: np.ndarray, benefit: np.ndarray) -> np.ndarray:
-    r = x / np.sqrt((x**2).sum(axis=0))
-    v = r * w
-    ideal_pos = np.where(benefit, v.max(axis=0), v.min(axis=0))
-    ideal_neg = np.where(benefit, v.min(axis=0), v.max(axis=0))
-    d_pos = np.sqrt(((v - ideal_pos) ** 2).sum(axis=1))
-    d_neg = np.sqrt(((v - ideal_neg) ** 2).sum(axis=1))
-    denom = d_pos + d_neg
-    out = np.full(len(x), 0.5)
-    nonzero = denom != 0
-    out[nonzero] = d_neg[nonzero] / denom[nonzero]
-    return out
-
-
-def saw(x: np.ndarray, w: np.ndarray, benefit: np.ndarray) -> np.ndarray:
-    z = np.where(benefit, x / x.max(axis=0), x.min(axis=0) / x)
-    return (z * w).sum(axis=1)
-
-
-def ranks(scores: np.ndarray, tol: float = 1e-12) -> list[int]:
-    """Competition ranking, paper baris 25 (model-reference)."""
-    order = np.argsort(-scores)
-    out = [0] * len(scores)
-    for position, idx in enumerate(order, start=1):
-        if position > 1 and abs(scores[idx] - scores[order[position - 2]]) <= tol:
-            out[idx] = out[order[position - 2]]
-        else:
-            out[idx] = position
-    return out
-
-
-# ---------------------------------------------------------------- paper tables
-# Tabel V (baris 270-276): TOPSIS CC + SAW V untuk S0
-PAPER_TOPSIS_S0 = {
-    "A1": 0.2314, "A2": 0.5911, "A3": 0.2532, "A4": 0.4585, "A5": 0.8665,
+TOPSIS_S0_PAPER = {
+    "A1": 0.2314,
+    "A2": 0.5911,
+    "A3": 0.2532,
+    "A4": 0.4585,
+    "A5": 0.8665,
 }
-PAPER_TOPSIS_RANK_S0 = {"A1": 5, "A2": 2, "A3": 4, "A4": 3, "A5": 1}
-PAPER_SAW_S0 = {
-    "A1": 0.5752, "A2": 0.6712, "A3": 0.5739, "A4": 0.6191, "A5": 0.9639,
+PERINGKAT_TOPSIS_S0_PAPER = {"A1": 5, "A2": 2, "A3": 4, "A4": 3, "A5": 1}
+SAW_S0_PAPER = {
+    "A1": 0.5752,
+    "A2": 0.6712,
+    "A3": 0.5739,
+    "A4": 0.6191,
+    "A5": 0.9639,
 }
-PAPER_SAW_RANK_S0 = {"A1": 4, "A2": 2, "A3": 5, "A4": 3, "A5": 1}
+PERINGKAT_SAW_S0_PAPER = {"A1": 4, "A2": 2, "A3": 5, "A4": 3, "A5": 1}
 
-# Tabel VI (baris 291-296): TOPSIS per skenario
-PAPER_TOPSIS = {
+TOPSIS_PAPER = {
     "S0": {"A1": 0.2314, "A2": 0.5911, "A3": 0.2532, "A4": 0.4585, "A5": 0.8665},
     "S1": {"A1": 0.4970, "A2": 0.6138, "A3": 0.3895, "A4": 0.4140, "A5": 0.5547},
     "S2": {"A1": 0.2523, "A2": 0.4219, "A3": 0.4301, "A4": 0.4675, "A5": 0.8939},
     "S3": {"A1": 0.1896, "A2": 0.6657, "A3": 0.1946, "A4": 0.4250, "A5": 0.8976},
 }
-PAPER_ORDER = {
+URUTAN_PAPER = {
     "S0": "A5>A2>A4>A3>A1",
     "S1": "A2>A5>A1>A4>A3",
     "S2": "A5>A4>A3>A2>A1",
     "S3": "A5>A2>A4>A3>A1",
 }
 
-# Tabel III (baris 186-192): bobot AHP
-PAPER_WEIGHTS = np.array(
+BOBOT_PAPER = np.array(
     [0.1837, 0.1045, 0.1837, 0.3031, 0.1045, 0.0602, 0.0602], dtype=float
 )
 
-ALT_IDS = ["A1", "A2", "A3", "A4", "A5"]
-ALT_ORDER = ("A1", "A2", "A3", "A4", "A5")
-CRITERIA_ORDER = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
+ID_ALTERNATIF = ["A1", "A2", "A3", "A4", "A5"]
+URUTAN_ALTERNATIF = ("A1", "A2", "A3", "A4", "A5")
+URUTAN_KRITERIA = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
-#: Jumlah pemeriksaan yang diharapkan. Dipatok supaya baris data yang hilang
-#: tidak hanya mengurangi hitungan diam-diam sambil tetap melaporkan "cocok".
-EXPECTED_CHECKS = 154
+TARGET_JUMLAH_CEK = 154
 
 
-def main() -> int:
-    global CHECKS
-    # 1. AHP pairwise
-    pairwise = load_pairwise()
-    check("ahp_pairwise.csv == paper persamaan A", pairwise.tolist(), PAPER_A.tolist())
+def cari_jalur_paper(jalur_eksplisit: str | None = None) -> Path:
+    if jalur_eksplisit:
+        jalur = Path(jalur_eksplisit).expanduser().resolve()
+        if not jalur.is_file():
+            raise SystemExit(f"Paper tidak ditemukan di path yang diberikan: {jalur}")
+        return jalur
 
-    # 2. Bobot AHP
-    weights = ahp_weights(pairwise)
-    for i, want in enumerate(PAPER_WEIGHTS):
-        check(f"bobot AHP C{i + 1} (4 desimal)", round(weights[i], 4), want, tol=1e-9)
+    for kandidat in KANDIDAT_PAPER:
+        if kandidat.is_file():
+            return kandidat.resolve()
 
-    # 3. CR
-    lam, ci, cr = ahp_cr(pairwise, weights)
-    check("lambda_max approx", round(lam, 8), 7.04644765, tol=1e-8)
-    check("CI approx", round(ci, 8), 0.00774128, tol=1e-8)
-    check("CR approx", round(cr, 8), 0.00586460, tol=1e-8)
+    daftar_dicoba = "\n".join(f"  - {kandidat}" for kandidat in KANDIDAT_PAPER)
+    raise SystemExit(
+        "Paper UTS tidak ditemukan. Skrip ini membandingkan data repo dengan "
+        "naskah paper, dan naskah itu berada di luar repo.\n"
+        f"Lokasi yang dicoba:\n{daftar_dicoba}\n\n"
+        "Berikan path-nya secara eksplisit:\n"
+        f"  python tools/audit_paper_vs_repo.py --paper /path/ke/{NAMA_BERKAS_PAPER}"
+    )
 
-    # 4. Matriks kinerja
-    x = load_performance()
-    check("performance.csv == paper Tabel IV", x.tolist(), PAPER_X.tolist())
 
-    # 5. TOPSIS + SAW per skenario
-    for scenario in ("S0", "S1", "S2", "S3"):
-        w = scenario_weights(weights, scenario)
-        check(f"{scenario}: jumlah bobot = 1", round(float(w.sum()), 10), 1.0, tol=1e-9)
-        scores = topsis(x, w, BENEFIT_MASK)
-        rk = ranks(scores)
-        for i, alt in enumerate(ALT_IDS):
-            check(
-                f"TOPSIS {scenario} {alt} (4 desimal)",
-                round(float(scores[i]), 4),
-                PAPER_TOPSIS[scenario][alt],
-                tol=1e-9,
-            )
-        order = ">".join(
-            ALT_IDS[i] for i in np.argsort(-scores)
-        )
-        check(f"TOPSIS {scenario} urutan", order, PAPER_ORDER[scenario])
-        if scenario == "S0":
-            for i, alt in enumerate(ALT_IDS):
-                check(f"TOPSIS S0 rank {alt}", rk[i], PAPER_TOPSIS_RANK_S0[alt])
+def periksa(label: str, hasil, acuan, toleransi: float = 0.0) -> None:
+    global JUMLAH_CEK
+    JUMLAH_CEK += 1
+    if isinstance(acuan, float) or isinstance(hasil, float):
+        cocok = abs(float(hasil) - float(acuan)) <= toleransi
+    else:
+        cocok = hasil == acuan
+    if not cocok:
+        DAFTAR_GAGAL.append(f"{label}\n    got  = {hasil!r}\n    want = {acuan!r}")
 
-    # 6. SAW S0
-    saw_scores = saw(x, weights, BENEFIT_MASK)
-    saw_ranks = ranks(saw_scores)
-    for i, alt in enumerate(ALT_IDS):
-        check(
-            f"SAW S0 {alt} (4 desimal)",
-            round(float(saw_scores[i]), 4),
-            PAPER_SAW_S0[alt],
-            tol=1e-9,
-        )
-        check(f"SAW S0 rank {alt}", saw_ranks[i], PAPER_SAW_RANK_S0[alt])
 
-    # 7. Fixture vs paper
-    fixture = read_csv(REPO / "tests" / "fixtures" / "expected_rankings.csv")
-    fixture_keys = {(r["method"], r["scenario"], r["alternative"]) for r in fixture}
-    want_keys = {
-        ("TOPSIS", s, a) for s in PAPER_TOPSIS for a in ALT_IDS
-    } | {("SAW", "S0", a) for a in ALT_IDS}
-    check("fixture: jumlah baris", len(fixture), 25)
-    check("fixture: kunci lengkap", fixture_keys == want_keys, True)
-    for row in fixture:
-        m, s, a = row["method"], row["scenario"], row["alternative"]
-        if m == "TOPSIS":
-            check(
-                f"fixture TOPSIS {s} {a}",
-                float(row["score"]),
-                PAPER_TOPSIS[s][a],
-                tol=1e-9,
-            )
-            want_rank = (
-                PAPER_TOPSIS_RANK_S0[a]
-                if s == "S0"
-                else ranks(
-                    topsis(x, scenario_weights(weights, s), BENEFIT_MASK)
-                )[ALT_IDS.index(a)]
-            )
-            check(f"fixture rank TOPSIS {s} {a}", int(row["rank"]), want_rank)
-        else:
-            check(
-                f"fixture SAW {s} {a}", float(row["score"]), PAPER_SAW_S0[a], tol=1e-9
-            )
-            check(f"fixture rank SAW {s} {a}", int(row["rank"]), PAPER_SAW_RANK_S0[a])
+def baca_csv(jalur: Path) -> list[dict[str, str]]:
+    with jalur.open(encoding="utf-8-sig", newline="") as berkas:
+        return list(csv.DictReader(berkas))
 
-    # 8. Kriteria & alternatif dari CSV vs paper
-    criteria = read_csv(DATA / "criteria.csv")
-    paper_dirs = {
-        "C1": "cost", "C2": "cost", "C3": "benefit", "C4": "cost",
-        "C5": "benefit", "C6": "cost", "C7": "benefit",
+
+def muat_perbandingan() -> np.ndarray:
+    daftar_baris = baca_csv(DIREKTORI_DATA / "ahp_pairwise.csv")
+    data = []
+    for baris in daftar_baris:
+        data.append([float(baris[kode]) for kode in URUTAN_KRITERIA])
+    return np.array(data, dtype=float)
+
+
+def hitung_bobot_ahp(matriks: np.ndarray) -> np.ndarray:
+    ternormalisasi = matriks / matriks.sum(axis=0)
+    return ternormalisasi.mean(axis=1)
+
+
+def hitung_cr_ahp(matriks: np.ndarray, bobot: np.ndarray) -> tuple[float, float, float]:
+    jumlah = matriks.shape[0]
+    lambda_max = float(np.mean((matriks @ bobot) / bobot))
+    ci = (lambda_max - jumlah) / (jumlah - 1)
+    ri = 1.32
+    return lambda_max, ci, ci / ri
+
+
+def muat_kinerja() -> np.ndarray:
+    daftar_baris = baca_csv(DIREKTORI_DATA / "performance.csv")
+    data = []
+    for baris in daftar_baris:
+        data.append([float(baris[kode]) for kode in URUTAN_KRITERIA])
+    return np.array(data, dtype=float)
+
+
+def hitung_bobot_skenario(bobot_dasar: np.ndarray, id_skenario: str) -> np.ndarray:
+    bobot_tetap: dict[str, dict[int, float]] = {
+        "S0": {},
+        "S1": {5: 0.25, 6: 0.05},
+        "S2": {0: 0.40},
+        "S3": {2: 0.30, 3: 0.30},
     }
-    for row in criteria:
-        check(
-            f"arah {row['criterion']}",
-            row["direction"],
-            paper_dirs[row["criterion"]],
+    total_sisa = {"S0": None, "S1": 0.70, "S2": 0.60, "S3": 0.40}
+    if id_skenario == "S0":
+        return bobot_dasar.copy()
+
+    bobot = np.zeros(7)
+    indeks_tetap = bobot_tetap[id_skenario]
+    for indeks, nilai in indeks_tetap.items():
+        bobot[indeks] = nilai
+    indeks_bebas = [indeks for indeks in range(7) if indeks not in indeks_tetap]
+    sisa = total_sisa[id_skenario]
+    assert sisa is not None
+    jumlah_bebas = bobot_dasar[indeks_bebas].sum()
+    for indeks in indeks_bebas:
+        bobot[indeks] = bobot_dasar[indeks] / jumlah_bebas * sisa
+    return bobot
+
+
+def hitung_topsis(
+    matriks: np.ndarray, bobot: np.ndarray, manfaat: np.ndarray
+) -> np.ndarray:
+    ternormalisasi = matriks / np.sqrt((matriks**2).sum(axis=0))
+    tertimbang = ternormalisasi * bobot
+    ideal_positif = np.where(manfaat, tertimbang.max(axis=0), tertimbang.min(axis=0))
+    ideal_negatif = np.where(manfaat, tertimbang.min(axis=0), tertimbang.max(axis=0))
+    jarak_positif = np.sqrt(((tertimbang - ideal_positif) ** 2).sum(axis=1))
+    jarak_negatif = np.sqrt(((tertimbang - ideal_negatif) ** 2).sum(axis=1))
+    penyebut = jarak_positif + jarak_negatif
+    hasil = np.full(len(matriks), 0.5)
+    tidak_nol = penyebut != 0
+    hasil[tidak_nol] = jarak_negatif[tidak_nol] / penyebut[tidak_nol]
+    return hasil
+
+
+def hitung_saw(
+    matriks: np.ndarray, bobot: np.ndarray, manfaat: np.ndarray
+) -> np.ndarray:
+    ternormalisasi = np.where(
+        manfaat, matriks / matriks.max(axis=0), matriks.min(axis=0) / matriks
+    )
+    return (ternormalisasi * bobot).sum(axis=1)
+
+
+def hitung_peringkat(skor: np.ndarray, toleransi: float = 1e-12) -> list[int]:
+    urutan = np.argsort(-skor)
+    hasil = [0] * len(skor)
+    for posisi, indeks in enumerate(urutan, start=1):
+        sebelumnya = urutan[posisi - 2]
+        if posisi > 1 and abs(skor[indeks] - skor[sebelumnya]) <= toleransi:
+            hasil[indeks] = hasil[sebelumnya]
+        else:
+            hasil[indeks] = posisi
+    return hasil
+
+
+def _periksa_model() -> tuple[np.ndarray, np.ndarray]:
+    matriks_perbandingan = muat_perbandingan()
+    periksa(
+        "ahp_pairwise.csv == paper persamaan A",
+        matriks_perbandingan.tolist(),
+        MATRIKS_A_PAPER.tolist(),
+    )
+
+    bobot = hitung_bobot_ahp(matriks_perbandingan)
+    for indeks, acuan in enumerate(BOBOT_PAPER):
+        periksa(
+            f"bobot AHP C{indeks + 1} (4 desimal)",
+            round(bobot[indeks], 4),
+            acuan,
+            toleransi=1e-9,
         )
 
-    alternatives = read_csv(DATA / "alternatives.csv")
-    check("jumlah alternatif", len(alternatives), 5)
-    check(
-        "urutan alternatif",
-        [r["alternative"] for r in alternatives],
-        ["A1", "A2", "A3", "A4", "A5"],
+    lambda_max, ci, cr = hitung_cr_ahp(matriks_perbandingan, bobot)
+    periksa("lambda_max approx", round(lambda_max, 8), 7.04644765, toleransi=1e-8)
+    periksa("CI approx", round(ci, 8), 0.00774128, toleransi=1e-8)
+    periksa("CR approx", round(cr, 8), 0.00586460, toleransi=1e-8)
+
+    matriks_kinerja = muat_kinerja()
+    periksa(
+        "performance.csv == paper Tabel IV",
+        matriks_kinerja.tolist(),
+        MATRIKS_X_PAPER.tolist(),
     )
 
-    # 9. Klaim AGENTS.md: edit A5/C6 5->1 di S1 => A5 rank 1, TOPSIS 1.0000
-    x_edit = x.copy()
-    x_edit[4, 5] = 1.0
-    w_s1 = scenario_weights(weights, "S1")
-    edited = topsis(x_edit, w_s1, BENEFIT_MASK)
-    check(
+    for id_skenario in ("S0", "S1", "S2", "S3"):
+        bobot_aktif = hitung_bobot_skenario(bobot, id_skenario)
+        periksa(
+            f"{id_skenario}: jumlah bobot = 1",
+            round(float(bobot_aktif.sum()), 10),
+            1.0,
+            toleransi=1e-9,
+        )
+        skor = hitung_topsis(matriks_kinerja, bobot_aktif, PENANDA_MANFAAT)
+        daftar_peringkat = hitung_peringkat(skor)
+        for indeks, kode_alt in enumerate(ID_ALTERNATIF):
+            periksa(
+                f"TOPSIS {id_skenario} {kode_alt} (4 desimal)",
+                round(float(skor[indeks]), 4),
+                TOPSIS_PAPER[id_skenario][kode_alt],
+                toleransi=1e-9,
+            )
+        urutan = ">".join(ID_ALTERNATIF[indeks] for indeks in np.argsort(-skor))
+        periksa(f"TOPSIS {id_skenario} urutan", urutan, URUTAN_PAPER[id_skenario])
+        if id_skenario == "S0":
+            for indeks, kode_alt in enumerate(ID_ALTERNATIF):
+                periksa(
+                    f"TOPSIS S0 rank {kode_alt}",
+                    daftar_peringkat[indeks],
+                    PERINGKAT_TOPSIS_S0_PAPER[kode_alt],
+                )
+
+    skor_saw = hitung_saw(matriks_kinerja, bobot, PENANDA_MANFAAT)
+    peringkat_saw = hitung_peringkat(skor_saw)
+    for indeks, kode_alt in enumerate(ID_ALTERNATIF):
+        periksa(
+            f"SAW S0 {kode_alt} (4 desimal)",
+            round(float(skor_saw[indeks]), 4),
+            SAW_S0_PAPER[kode_alt],
+            toleransi=1e-9,
+        )
+        periksa(
+            f"SAW S0 rank {kode_alt}",
+            peringkat_saw[indeks],
+            PERINGKAT_SAW_S0_PAPER[kode_alt],
+        )
+
+    return matriks_kinerja, bobot
+
+
+def _periksa_acuan_dan_sensitivitas(
+    matriks_kinerja: np.ndarray, bobot: np.ndarray
+) -> None:
+    daftar_acuan = baca_csv(AKAR_REPO / "tests" / "fixtures" / "expected_rankings.csv")
+    kunci_acuan = {
+        (baris["method"], baris["scenario"], baris["alternative"])
+        for baris in daftar_acuan
+    }
+    kunci_diharapkan = {
+        ("TOPSIS", id_skenario, kode_alt)
+        for id_skenario in TOPSIS_PAPER
+        for kode_alt in ID_ALTERNATIF
+    } | {("SAW", "S0", kode_alt) for kode_alt in ID_ALTERNATIF}
+    periksa("fixture: jumlah baris", len(daftar_acuan), 25)
+    periksa("fixture: kunci lengkap", kunci_acuan == kunci_diharapkan, True)
+
+    for baris in daftar_acuan:
+        metode = baris["method"]
+        id_skenario = baris["scenario"]
+        kode_alt = baris["alternative"]
+        if metode == "TOPSIS":
+            periksa(
+                f"fixture TOPSIS {id_skenario} {kode_alt}",
+                float(baris["score"]),
+                TOPSIS_PAPER[id_skenario][kode_alt],
+                toleransi=1e-9,
+            )
+            if id_skenario == "S0":
+                peringkat_acuan = PERINGKAT_TOPSIS_S0_PAPER[kode_alt]
+            else:
+                bobot_sken = hitung_bobot_skenario(bobot, id_skenario)
+                skor_sken = hitung_topsis(matriks_kinerja, bobot_sken, PENANDA_MANFAAT)
+                peringkat_acuan = hitung_peringkat(skor_sken)[ID_ALTERNATIF.index(kode_alt)]
+            periksa(
+                f"fixture rank TOPSIS {id_skenario} {kode_alt}",
+                int(baris["rank"]),
+                peringkat_acuan,
+            )
+        else:
+            periksa(
+                f"fixture SAW {id_skenario} {kode_alt}",
+                float(baris["score"]),
+                SAW_S0_PAPER[kode_alt],
+                toleransi=1e-9,
+            )
+            periksa(
+                f"fixture rank SAW {id_skenario} {kode_alt}",
+                int(baris["rank"]),
+                PERINGKAT_SAW_S0_PAPER[kode_alt],
+            )
+
+    matriks_edit = matriks_kinerja.copy()
+    matriks_edit[4, 5] = 1.0
+    bobot_s1 = hitung_bobot_skenario(bobot, "S1")
+    skor_edit = hitung_topsis(matriks_edit, bobot_s1, PENANDA_MANFAAT)
+    periksa(
         "klaim: S1 + A5/C6=1 => A5 TOPSIS 1.0000",
-        round(float(edited[4]), 4),
+        round(float(skor_edit[4]), 4),
         1.0000,
-        tol=1e-9,
+        toleransi=1e-9,
     )
-    check("klaim: S1 + A5/C6=1 => A5 rank 1", ranks(edited)[4], 1)
+    periksa("klaim: S1 + A5/C6=1 => A5 rank 1", hitung_peringkat(skor_edit)[4], 1)
 
-    # 10. Klaim TEKSTUAL repo vs paper (nama, unit, atribusi tabel)
-    paper = PAPER_PATH.read_text(encoding="utf-8")
 
-    # 10a0. STRUKTUR: jumlah, urutan, dan keunikan baris.
-    # Tanpa ini, menghapus satu baris kriteria hanya mengurangi jumlah check
-    # (138, bukan 141) dan verdict tetap hijau; menukar atau menduplikasi baris
-    # juga lolos. Harness adalah satu-satunya bukti kesesuaian data, jadi
-    # strukturnya harus dipatok, bukan disimpulkan dari apa yang ada.
-    check("jumlah baris criteria.csv", len(criteria), 7)
-    check("jumlah baris alternatives.csv", len(alternatives), 5)
-    check(
+def _periksa_csv_dan_teks_paper() -> None:
+    daftar_kriteria = baca_csv(DIREKTORI_DATA / "criteria.csv")
+    arah_paper = {
+        "C1": "cost",
+        "C2": "cost",
+        "C3": "benefit",
+        "C4": "cost",
+        "C5": "benefit",
+        "C6": "cost",
+        "C7": "benefit",
+    }
+    for baris in daftar_kriteria:
+        periksa(
+            f"arah {baris['criterion']}",
+            baris["direction"],
+            arah_paper[baris["criterion"]],
+        )
+
+    daftar_alternatif = baca_csv(DIREKTORI_DATA / "alternatives.csv")
+    periksa("jumlah alternatif", len(daftar_alternatif), 5)
+    periksa(
+        "urutan alternatif",
+        [baris["alternative"] for baris in daftar_alternatif],
+        list(URUTAN_ALTERNATIF),
+    )
+
+    isi_paper = JALUR_PAPER.read_text(encoding="utf-8")
+
+    periksa("jumlah baris criteria.csv", len(daftar_kriteria), 7)
+    periksa("jumlah baris alternatives.csv", len(daftar_alternatif), 5)
+    periksa(
         "urutan ID kriteria",
-        [row["criterion"] for row in criteria],
-        list(CRITERIA_ORDER),
+        [baris["criterion"] for baris in daftar_kriteria],
+        list(URUTAN_KRITERIA),
     )
-    check(
+    periksa(
         "urutan ID alternatif",
-        [row["alternative"] for row in alternatives],
-        list(ALT_ORDER),
+        [baris["alternative"] for baris in daftar_alternatif],
+        list(URUTAN_ALTERNATIF),
     )
-    check(
+    periksa(
         "tidak ada ID kriteria duplikat",
-        len({row["criterion"] for row in criteria}),
-        len(criteria),
+        len({baris["criterion"] for baris in daftar_kriteria}),
+        len(daftar_kriteria),
     )
-    check(
+    periksa(
         "tidak ada ID alternatif duplikat",
-        len({row["alternative"] for row in alternatives}),
-        len(alternatives),
+        len({baris["alternative"] for baris in daftar_alternatif}),
+        len(daftar_alternatif),
     )
 
-    # 10a. Nama & unit kriteria harus transkripsi persis Tabel III
-    paper_criteria = {
+    kriteria_paper = {
         "C1": ("Rata-rata tundaan", "detik/kendaraan"),
         "C2": ("Antrean maksimum", "meter"),
         "C3": ("Kelayakan berjalan kaki", "indeks 0–100"),
@@ -402,99 +416,92 @@ def main() -> int:
         "C6": ("Beban biaya CAPEX–OPEX", "skor 1–5"),
         "C7": ("Keselarasan antar-lembaga", "skor 1–5"),
     }
-    for row in criteria:
-        cid = row["criterion"]
-        want_name, want_unit = paper_criteria[cid]
-        check(f"nama {cid} == paper Tabel III", row["name"], want_name)
-        check(f"unit {cid} == paper Tabel III", row["unit"], want_unit)
+    for baris in daftar_kriteria:
+        kode_kriteria = baris["criterion"]
+        nama_acuan, satuan_acuan = kriteria_paper[kode_kriteria]
+        periksa(f"nama {kode_kriteria} == paper Tabel III", baris["name"], nama_acuan)
+        periksa(f"unit {kode_kriteria} == paper Tabel III", baris["unit"], satuan_acuan)
 
-    # 10b. Nama alternatif harus transkripsi persis Tabel II.
-    # Perbandingan case-sensitive: nama tampil di UI apa adanya, jadi
-    # "TITIK HENTI..." bukan transkripsi yang sah.
-    paper_alts = {
+    alternatif_paper = {
         "A1": "Titik henti dan drop-off",
         "A2": "Trotoar dan penyeberangan inklusif",
         "A3": "Rekayasa arus dan sinyal",
         "A4": "Feeder dan parkir komunal",
         "A5": "Paket terpadu",
     }
-    for row in alternatives:
-        aid = row["alternative"]
-        check(f"nama {aid} == paper Tabel II", row["name"], paper_alts[aid])
+    for baris in daftar_alternatif:
+        kode_alt = baris["alternative"]
+        periksa(f"nama {kode_alt} == paper Tabel II", baris["name"], alternatif_paper[kode_alt])
 
-    # 10b2. Deskripsi alternatif tidak diklaim verbatim: paper memakai kalimat
-    # penuh, CSV memakai versi ringkas untuk UI. Yang diaudit di sini hanya
-    # bahwa kolomnya terisi dan setiap deskripsi menyebut paketnya sendiri,
-    # supaya deskripsi tertukar antar-baris tetap tertangkap.
-    for row in alternatives:
-        check(f"deskripsi {row['alternative']} terisi", bool(row["description"].strip()), True)
-    check(
+    for baris in daftar_alternatif:
+        periksa(f"deskripsi {baris['alternative']} terisi", bool(baris["description"].strip()), True)
+    periksa(
         "deskripsi tidak tertukar antar-alternatif",
-        len({row["description"] for row in alternatives}),
-        len(alternatives),
+        len({baris["description"] for baris in daftar_alternatif}),
+        len(daftar_alternatif),
     )
 
-    # 10c. Atribusi tabel. Fakta paper:
-    #   - matriks AHP = persamaan tak bernomor di Section IV.C
-    #   - Tabel IV     = HANYA matriks kinerja sintetis
-    check(
+    periksa(
         "paper: caption Tabel IV = matriks kinerja sintetis saja",
-        "Tabel IV. Matriks kinerja sintetis" in paper,
+        "Tabel IV. Matriks kinerja sintetis" in isi_paper,
         True,
     )
-    check(
+    periksa(
         "paper: matriks AHP disajikan sebagai persamaan (bukan tabel)",
-        "Matriks skenario AHP yang digunakan adalah" in paper
-        and "A=\\begin{pmatrix}" in paper,
+        "Matriks skenario AHP yang digunakan adalah" in isi_paper
+        and "A=\\begin{pmatrix}" in isi_paper,
         True,
     )
-    model_ref = (REPO / "docs" / "model-reference.md").read_text(encoding="utf-8")
-    check(
+    acuan_model = (AKAR_REPO / "docs" / "model-reference.md").read_text(encoding="utf-8")
+    periksa(
         "model-reference tidak mengatributkan matriks AHP ke Table IV",
         "the AHP pairwise matrix and synthetic performance matrix (Table IV)"
-        in model_ref,
+        in acuan_model,
         False,
     )
-    check(
+    periksa(
         "model-reference menyebut matriks AHP sebagai persamaan IV.C",
-        "unnumbered equation" in model_ref.lower()
-        or "Section IV.C" in model_ref,
+        "unnumbered equation" in acuan_model.lower()
+        or "Section IV.C" in acuan_model,
         True,
     )
 
-    # ------------------------------------------------------------ report
-    # Jumlah check dipatok. Baris data yang hilang atau bertambah mengubah
-    # jumlah ini, dan itu sendiri adalah kegagalan — bukan sekadar angka
-    # yang dicetak lalu diabaikan.
-    CHECKS += 1
-    if CHECKS != EXPECTED_CHECKS:
-        FAILS.append(
+
+def utama() -> int:
+    global JUMLAH_CEK
+    matriks_kinerja, bobot = _periksa_model()
+    _periksa_acuan_dan_sensitivitas(matriks_kinerja, bobot)
+    _periksa_csv_dan_teks_paper()
+
+    JUMLAH_CEK += 1
+    if JUMLAH_CEK != TARGET_JUMLAH_CEK:
+        DAFTAR_GAGAL.append(
             "jumlah pemeriksaan tetap\n"
-            f"    got  = {CHECKS}\n"
-            f"    want = {EXPECTED_CHECKS}"
+            f"    got  = {JUMLAH_CEK}\n"
+            f"    want = {TARGET_JUMLAH_CEK}"
         )
 
-    print(f"checks dijalankan: {CHECKS}")
-    if FAILS:
-        print(f"\nMISMATCH: {len(FAILS)}\n")
-        for i, msg in enumerate(FAILS, 1):
-            print(f"[{i}] {msg}\n")
+    print(f"checks dijalankan: {JUMLAH_CEK}")
+    if DAFTAR_GAGAL:
+        print(f"\nMISMATCH: {len(DAFTAR_GAGAL)}\n")
+        for nomor, pesan in enumerate(DAFTAR_GAGAL, 1):
+            print(f"[{nomor}] {pesan}\n")
         return 1
     print("SEMUA COCOK dengan paper.")
     return 0
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
+    pengurai = argparse.ArgumentParser(
         description="Bandingkan data/*.csv dan fixture repo dengan naskah Paper UTS."
     )
-    parser.add_argument(
+    pengurai.add_argument(
         "--paper",
         metavar="PATH",
-        help=f"path ke {PAPER_FILENAME}; kalau tidak diberikan, dicari otomatis",
+        help=f"path ke {NAMA_BERKAS_PAPER}; kalau tidak diberikan, dicari otomatis",
     )
-    args = parser.parse_args()
+    argumen = pengurai.parse_args()
 
-    PAPER_PATH = resolve_paper_path(args.paper)
-    print(f"paper: {PAPER_PATH}")
-    sys.exit(main())
+    JALUR_PAPER = cari_jalur_paper(argumen.paper)
+    print(f"paper: {JALUR_PAPER}")
+    sys.exit(utama())

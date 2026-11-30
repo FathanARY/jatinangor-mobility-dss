@@ -6,9 +6,9 @@ from typing import Sequence
 
 import numpy as np
 
-CRITERIA_IDS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
+ID_KRITERIA: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 RI_7: float = 1.32
-SAATY_RI: dict[int, float] = {
+RI_SAATY: dict[int, float] = {
     1: 0.0,
     2: 0.0,
     3: 0.58,
@@ -25,390 +25,355 @@ SAATY_RI: dict[int, float] = {
     14: 1.57,
     15: 1.59,
 }
-MAX_CRITERIA: int = 15
-DEFAULT_PAIRWISE_CSV: Path = Path(__file__).resolve().parents[1] / "data" / "ahp_pairwise.csv"
+JUMLAH_MAKSIMUM_KRITERIA: int = 15
+CSV_PERBANDINGAN_BAWAAN: Path = Path(__file__).resolve().parents[1] / "data" / "ahp_pairwise.csv"
 
 
-class AHPResult(tuple):
-    """Hasil perhitungan AHP dasar: mendukung tuple unpacking ``(weights, cr)`` dan akses atribut."""
-
+class HasilAHP(tuple):
     def __new__(
         cls,
-        weights: np.ndarray,
+        bobot: np.ndarray,
         cr: float,
         lambda_max: float,
         ci: float,
-        criteria: tuple[str, ...] = CRITERIA_IDS,
-    ) -> AHPResult:
-        weights_arr = np.array(weights, dtype=float, copy=True)
-        cr_val = float(cr)
-        instance = super().__new__(cls, (weights_arr, cr_val))
-        instance._weights = weights_arr
-        instance._cr = cr_val
-        instance._lambda_max = float(lambda_max)
-        instance._ci = float(ci)
-        instance._criteria = tuple(criteria)
-        return instance
+        kriteria: tuple[str, ...] = ID_KRITERIA,
+    ) -> HasilAHP:
+        salinan_bobot = np.array(bobot, dtype=float, copy=True)
+        hasil = super().__new__(cls, (salinan_bobot, float(cr)))
+        hasil._lambda_max = float(lambda_max)
+        hasil._ci = float(ci)
+        hasil._kriteria = tuple(kriteria)
+        return hasil
 
     @property
-    def weights(self) -> np.ndarray:
-        """Vektor bobot kriteria C1–C7 dalam urutan baku."""
-        return self._weights
+    def bobot(self) -> np.ndarray:
+        return self[0]
 
     @property
     def cr(self) -> float:
-        """Consistency Ratio (CR) aproksimasi."""
-        return self._cr
+        return self[1]
 
     @property
-    def consistency_ratio(self) -> float:
-        """Alias untuk Consistency Ratio (CR) aproksimasi."""
-        return self._cr
+    def rasio_konsistensi(self) -> float:
+        return self.cr
 
     @property
     def lambda_max(self) -> float:
-        """Estimasi aproksimasi nilai eigen maksimum."""
         return self._lambda_max
 
     @property
     def ci(self) -> float:
-        """Consistency Index (CI) aproksimasi."""
         return self._ci
 
     @property
-    def consistency_index(self) -> float:
-        """Alias untuk Consistency Index (CI) aproksimasi."""
-        return self._ci
+    def indeks_konsistensi(self) -> float:
+        return self.ci
 
     @property
-    def criteria(self) -> tuple[str, ...]:
-        """Urutan ID kriteria yang berkorespondensi dengan bobot."""
-        return self._criteria
+    def kriteria(self) -> tuple[str, ...]:
+        return self._kriteria
 
     @property
-    def weights_by_criterion(self) -> dict[str, float]:
-        """Pemetaan ID kriteria ke nilai bobot presisi penuh."""
+    def bobot_per_kriteria(self) -> dict[str, float]:
         return {
-            criterion: float(weight)
-            for criterion, weight in zip(self._criteria, self._weights)
+            kriteria: float(bobot)
+            for kriteria, bobot in zip(self.kriteria, self.bobot)
         }
 
-    def __eq__(self, other: object) -> bool:
-        if isinstance(other, AHPResult):
+    def __eq__(self, pembanding: object) -> bool:
+        if isinstance(pembanding, HasilAHP):
             return (
-                np.array_equal(self._weights, other._weights)
-                and self._cr == other._cr
-                and self._lambda_max == other._lambda_max
-                and self._ci == other._ci
-                and self._criteria == other._criteria
+                np.array_equal(self.bobot, pembanding.bobot)
+                and self.cr == pembanding.cr
+                and self.lambda_max == pembanding.lambda_max
+                and self.ci == pembanding.ci
+                and self.kriteria == pembanding.kriteria
             )
-        if isinstance(other, tuple) and len(other) == 2:
-            return bool(np.array_equal(self._weights, other[0]) and self._cr == other[1])
+        if isinstance(pembanding, tuple) and len(pembanding) == 2:
+            return bool(np.array_equal(self.bobot, pembanding[0]) and self.cr == pembanding[1])
         return NotImplemented
 
     def __repr__(self) -> str:
         return (
-            f"AHPResult(weights={self._weights.tolist()!r}, "
-            f"cr={self._cr:.8f}, lambda_max={self._lambda_max:.8f}, ci={self._ci:.8f})"
+            f"HasilAHP(bobot={self.bobot.tolist()!r}, "
+            f"cr={self.cr:.8f}, lambda_max={self.lambda_max:.8f}, ci={self.ci:.8f})"
         )
 
 
-def _as_pairwise_matrix(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+def _validasi_matriks_perbandingan(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
 ) -> np.ndarray:
     try:
-        matrix = np.asarray(pairwise_matrix, dtype=float)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 7x7.") from exc
+        matriks = np.asarray(matriks_perbandingan, dtype=float)
+    except (TypeError, ValueError) as penyebab:
+        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 7x7.") from penyebab
 
-    expected_size = len(CRITERIA_IDS)
-    if matrix.ndim != 2 or matrix.shape != (expected_size, expected_size):
+    jumlah_kriteria = len(ID_KRITERIA)
+    if matriks.shape != (jumlah_kriteria, jumlah_kriteria):
         raise ValueError(
-            f"Matriks AHP harus berdimensi 2D ({expected_size}, {expected_size}), "
-            f"diterima {matrix.shape}."
+            f"Matriks AHP harus berdimensi 2D ({jumlah_kriteria}, {jumlah_kriteria}), "
+            f"diterima {matriks.shape}."
         )
-    if not np.all(np.isfinite(matrix)):
+    if not np.all(np.isfinite(matriks)):
         raise ValueError("Semua elemen matriks AHP harus berupa bilangan hingga (finite).")
-    return matrix
+    return matriks
 
 
-def load_pairwise_matrix(csv_path: Path | str = DEFAULT_PAIRWISE_CSV) -> np.ndarray:
-    """Muat matriks perbandingan berpasangan 7x7 dari CSV UTF-8 dengan urutan baku C1–C7."""
-    path = Path(csv_path)
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        fieldnames = reader.fieldnames or []
-        if "criterion" not in fieldnames:
+def muat_matriks_perbandingan(jalur_csv: Path | str = CSV_PERBANDINGAN_BAWAAN) -> np.ndarray:
+    jalur = Path(jalur_csv)
+    with jalur.open(encoding="utf-8-sig", newline="") as berkas:
+        pembaca = csv.DictReader(berkas)
+        judul_kolom = pembaca.fieldnames or []
+        if "criterion" not in judul_kolom:
             raise ValueError("Kolom 'criterion' tidak ditemukan pada file matriks AHP.")
-        missing_cols = [c for c in CRITERIA_IDS if c not in fieldnames]
-        if missing_cols:
+        kolom_kurang = [id_kriteria for id_kriteria in ID_KRITERIA if id_kriteria not in judul_kolom]
+        if kolom_kurang:
             raise ValueError(
-                f"Kolom kriteria tidak lengkap pada matriks AHP: {', '.join(missing_cols)}."
+                f"Kolom kriteria tidak lengkap pada matriks AHP: {', '.join(kolom_kurang)}."
             )
 
-        rows_by_id: dict[str, dict[str, str]] = {}
-        for row in reader:
-            criterion_id = (row.get("criterion") or "").strip()
-            if not criterion_id:
+        baris_per_id: dict[str, dict[str, str]] = {}
+        for baris in pembaca:
+            id_kriteria = (baris.get("criterion") or "").strip()
+            if not id_kriteria:
                 raise ValueError("Terdapat baris tanpa ID kriteria pada matriks AHP.")
-            if criterion_id in rows_by_id:
-                raise ValueError(f"ID kriteria duplikat pada matriks AHP: {criterion_id}.")
-            rows_by_id[criterion_id] = row
+            if id_kriteria in baris_per_id:
+                raise ValueError(f"ID kriteria duplikat pada matriks AHP: {id_kriteria}.")
+            baris_per_id[id_kriteria] = baris
 
-    missing_rows = [c for c in CRITERIA_IDS if c not in rows_by_id]
-    unexpected_rows = [c for c in rows_by_id if c not in CRITERIA_IDS]
-    if missing_rows or unexpected_rows:
+    baris_kurang = [id_kriteria for id_kriteria in ID_KRITERIA if id_kriteria not in baris_per_id]
+    baris_berlebih = [id_kriteria for id_kriteria in baris_per_id if id_kriteria not in ID_KRITERIA]
+    if baris_kurang or baris_berlebih:
         raise ValueError(
             "Baris matriks AHP harus memuat tepat C1–C7 "
-            f"(kurang: {missing_rows or '-'}, berlebih: {unexpected_rows or '-'})."
+            f"(kurang: {baris_kurang or '-'}, berlebih: {baris_berlebih or '-'})."
         )
 
-    matrix = np.empty((len(CRITERIA_IDS), len(CRITERIA_IDS)), dtype=float)
-    for i, row_id in enumerate(CRITERIA_IDS):
-        row = rows_by_id[row_id]
-        for j, col_id in enumerate(CRITERIA_IDS):
-            raw_val = row.get(col_id)
-            if raw_val is None or raw_val.strip() == "":
-                raise ValueError(f"Nilai kosong pada sel ({row_id}, {col_id}) matriks AHP.")
+    matriks = np.empty((len(ID_KRITERIA), len(ID_KRITERIA)), dtype=float)
+    for indeks_baris, id_baris in enumerate(ID_KRITERIA):
+        baris = baris_per_id[id_baris]
+        for indeks_kolom, id_kolom in enumerate(ID_KRITERIA):
+            nilai_mentah = baris.get(id_kolom)
+            if nilai_mentah is None or nilai_mentah.strip() == "":
+                raise ValueError(f"Nilai kosong pada sel ({id_baris}, {id_kolom}) matriks AHP.")
             try:
-                value = float(raw_val)
-            except ValueError as exc:
+                nilai = float(nilai_mentah)
+            except ValueError as penyebab:
                 raise ValueError(
-                    f"Nilai bukan angka valid pada sel ({row_id}, {col_id}): {raw_val!r}."
-                ) from exc
-            if not np.isfinite(value) or value <= 0.0:
+                    f"Nilai bukan angka valid pada sel ({id_baris}, {id_kolom}): {nilai_mentah!r}."
+                ) from penyebab
+            if not np.isfinite(nilai) or nilai <= 0.0:
                 raise ValueError(
-                    f"Nilai sel ({row_id}, {col_id}) harus bilangan positif hingga: {value!r}."
+                    f"Nilai sel ({id_baris}, {id_kolom}) harus bilangan positif hingga: {nilai!r}."
                 )
-            matrix[i, j] = value
+            matriks[indeks_baris, indeks_kolom] = nilai
 
-    return matrix
+    return matriks
 
 
-def normalize_pairwise_columns(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+def normalisasi_kolom_perbandingan(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
 ) -> np.ndarray:
-    """Normalisasi setiap kolom matriks perbandingan berpasangan dengan jumlah kolomnya."""
-    matrix = _as_pairwise_matrix(pairwise_matrix)
-    col_sums = matrix.sum(axis=0)
-    if np.any(col_sums <= 0.0):
+    matriks = _validasi_matriks_perbandingan(matriks_perbandingan)
+    jumlah_kolom = matriks.sum(axis=0)
+    if np.any(jumlah_kolom <= 0.0):
         raise ValueError("Jumlah setiap kolom matriks AHP harus lebih besar dari nol.")
-    return matrix / col_sums
+    return matriks / jumlah_kolom
 
 
-def calculate_weights(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+def hitung_bobot(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
 ) -> np.ndarray:
-    """Hitung tujuh bobot kriteria (C1–C7) dengan rata-rata baris matriks ternormalisasi."""
-    normalized = normalize_pairwise_columns(pairwise_matrix)
-    return normalized.mean(axis=1)
+    ternormalisasi = normalisasi_kolom_perbandingan(matriks_perbandingan)
+    return ternormalisasi.mean(axis=1)
 
 
-def calculate_consistency(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
-    weights: np.ndarray | Sequence[float] | None = None,
+def _hitung_ukuran_konsistensi(
+    matriks: np.ndarray,
+    bobot: np.ndarray,
+    ri: float,
+) -> tuple[float, float, float]:
+    jumlah_kriteria = matriks.shape[0]
+    jumlah_tertimbang = matriks @ bobot
+    lambda_max = float(np.mean(jumlah_tertimbang / bobot))
+    ci = (lambda_max - jumlah_kriteria) / (jumlah_kriteria - 1)
+    cr = ci / ri
+    return lambda_max, ci, float(cr)
+
+
+def hitung_konsistensi(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
+    bobot: np.ndarray | Sequence[float] | None = None,
     *,
     ri: float = RI_7,
 ) -> tuple[float, float, float]:
-    """Hitung aproksimasi lambda_max, CI, dan CR dari matriks AHP dan vektor bobot."""
-    matrix = _as_pairwise_matrix(pairwise_matrix)
-    n = len(CRITERIA_IDS)
+    matriks = _validasi_matriks_perbandingan(matriks_perbandingan)
+    jumlah_kriteria = len(ID_KRITERIA)
 
-    if weights is None:
-        weight_vec = calculate_weights(matrix)
+    if bobot is None:
+        vektor_bobot = hitung_bobot(matriks)
     else:
         try:
-            weight_vec = np.asarray(weights, dtype=float)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("Vektor bobot harus berupa array numerik 1D sepanjang 7.") from exc
-        if weight_vec.ndim != 1 or weight_vec.shape != (n,):
-            raise ValueError(f"Vektor bobot harus berdimensi ({n},), diterima {weight_vec.shape}.")
-        if not np.all(np.isfinite(weight_vec)) or np.any(weight_vec <= 0.0):
+            vektor_bobot = np.asarray(bobot, dtype=float)
+        except (TypeError, ValueError) as penyebab:
+            raise ValueError("Vektor bobot harus berupa array numerik 1D sepanjang 7.") from penyebab
+        if vektor_bobot.shape != (jumlah_kriteria,):
+            raise ValueError(f"Vektor bobot harus berdimensi ({jumlah_kriteria},), diterima {vektor_bobot.shape}.")
+        if not np.all(np.isfinite(vektor_bobot)) or np.any(vektor_bobot <= 0.0):
             raise ValueError("Semua bobot kriteria harus bilangan positif hingga untuk menghitung CR.")
 
     if not np.isfinite(ri) or ri <= 0.0:
         raise ValueError(f"Random Index (RI) harus bilangan positif hingga, diterima {ri!r}.")
 
-    weighted_sum = matrix @ weight_vec
-    lambda_max = float(np.mean(weighted_sum / weight_vec))
-    ci = float((lambda_max - n) / (n - 1))
-    cr = float(ci / ri)
-    return lambda_max, ci, cr
+    return _hitung_ukuran_konsistensi(matriks, vektor_bobot, ri)
 
 
-def calculate_ahp(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]] | Path | str | None = None,
+def hitung_ahp(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]] | Path | str | None = None,
     *,
     ri: float = RI_7,
-) -> AHPResult:
-    """Hitung bobot dasar C1–C7 dan rasio konsistensi (CR) aproksimasi AHP."""
-    if pairwise_matrix is None:
-        matrix = load_pairwise_matrix()
-    elif isinstance(pairwise_matrix, (str, Path)):
-        matrix = load_pairwise_matrix(pairwise_matrix)
+) -> HasilAHP:
+    if matriks_perbandingan is None:
+        matriks = muat_matriks_perbandingan()
+    elif isinstance(matriks_perbandingan, (str, Path)):
+        matriks = muat_matriks_perbandingan(matriks_perbandingan)
     else:
-        matrix = _as_pairwise_matrix(pairwise_matrix)
+        matriks = _validasi_matriks_perbandingan(matriks_perbandingan)
 
-    weights = calculate_weights(matrix)
-    lambda_max, ci, cr = calculate_consistency(matrix, weights, ri=ri)
-    return AHPResult(
-        weights=weights,
-        cr=cr,
-        lambda_max=lambda_max,
-        ci=ci,
-        criteria=CRITERIA_IDS,
-    )
+    bobot = hitung_bobot(matriks)
+    lambda_max, ci, cr = hitung_konsistensi(matriks, bobot, ri=ri)
+    return HasilAHP(bobot, cr, lambda_max, ci)
 
 
-def get_random_index(n: int) -> float:
-    """Kembalikan Random Index (RI) Saaty untuk matriks AHP berukuran ``n x n`` (3 <= n <= 15)."""
-    if not isinstance(n, int) or isinstance(n, bool) or n not in SAATY_RI or SAATY_RI[n] <= 0.0:
+def ambil_indeks_acak(jumlah_kriteria: int) -> float:
+    if not isinstance(jumlah_kriteria, int) or RI_SAATY.get(jumlah_kriteria, 0.0) <= 0.0:
         raise ValueError(
-            f"Random Index (RI) Saaty hanya tersedia untuk 3 sampai {MAX_CRITERIA} kriteria, "
-            f"diterima n={n!r}."
+            f"Random Index (RI) Saaty hanya tersedia untuk 3 sampai {JUMLAH_MAKSIMUM_KRITERIA} kriteria, "
+            f"diterima n={jumlah_kriteria!r}."
         )
-    return SAATY_RI[n]
+    return RI_SAATY[jumlah_kriteria]
 
 
-def _as_dynamic_pairwise_matrix(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
+def _validasi_matriks_perbandingan_dinamis(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
 ) -> np.ndarray:
-    """Validasi matriks perbandingan berpasangan persegi berukuran n x n (3 <= n <= 15)."""
     try:
-        original = np.asarray(pairwise_matrix)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from exc
+        bentuk_asli = np.asarray(matriks_perbandingan)
+    except (TypeError, ValueError) as penyebab:
+        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from penyebab
 
-    if original.dtype.kind == "c":
+    if bentuk_asli.dtype.kind == "c":
         raise ValueError("Matriks AHP harus berisi angka nyata, bukan bilangan kompleks.")
 
     try:
-        matrix = np.array(pairwise_matrix, dtype=float, copy=True)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from exc
+        matriks = np.array(matriks_perbandingan, dtype=float, copy=True)
+    except (TypeError, ValueError) as penyebab:
+        raise ValueError("Matriks perbandingan berpasangan harus berupa array numerik 2D.") from penyebab
 
-    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+    if matriks.ndim != 2 or matriks.shape[0] != matriks.shape[1]:
         raise ValueError(
-            f"Matriks AHP harus berbentuk persegi 2D (n, n), diterima {matrix.shape}."
+            f"Matriks AHP harus berbentuk persegi 2D (n, n), diterima {matriks.shape}."
         )
-    n = matrix.shape[0]
-    if n < 3 or n > MAX_CRITERIA:
+    jumlah_kriteria = matriks.shape[0]
+    if not 3 <= jumlah_kriteria <= JUMLAH_MAKSIMUM_KRITERIA:
         raise ValueError(
-            f"Ukuran matriks AHP harus di antara 3x3 dan {MAX_CRITERIA}x{MAX_CRITERIA}, "
-            f"diterima {n}x{n}."
+            f"Ukuran matriks AHP harus di antara 3x3 dan {JUMLAH_MAKSIMUM_KRITERIA}x{JUMLAH_MAKSIMUM_KRITERIA}, "
+            f"diterima {jumlah_kriteria}x{jumlah_kriteria}."
         )
-    if not np.all(np.isfinite(matrix)) or np.any(matrix <= 0.0):
+    if not np.all(np.isfinite(matriks)) or np.any(matriks <= 0.0):
         raise ValueError(
             "Semua elemen matriks AHP harus berupa bilangan positif hingga (finite > 0)."
         )
-    return matrix
+    return matriks
 
 
-def build_extended_pairwise_matrix(
-    base_matrix: np.ndarray | Sequence[Sequence[float]],
-    comparisons: Sequence[Sequence[float]],
+def perluas_matriks_perbandingan(
+    matriks_dasar: np.ndarray | Sequence[Sequence[float]],
+    perbandingan: Sequence[Sequence[float]],
 ) -> np.ndarray:
-    """Perluas matriks AHP dasar (mis. 7x7) dengan baris perbandingan kriteria tambahan.
-
-    Setiap elemen ``comparisons[k]`` berisi rasio skala Saaty positif kriteria baru
-    ke-(k+1) terhadap seluruh kriteria sebelumnya. Segitiga lawannya otomatis diisi
-    resiprokal ``1 / rasio`` dan diagonalnya ``1.0``, sedangkan submatriks dasar
-    (termasuk nilai ``0.333`` pada paper) dipertahankan persis apa adanya.
-    """
-    current = _as_dynamic_pairwise_matrix(base_matrix)
-    for step_index, raw_ratios in enumerate(comparisons):
-        curr_n = current.shape[0]
-        next_n = curr_n + 1
-        if next_n > MAX_CRITERIA:
+    matriks_sekarang = _validasi_matriks_perbandingan_dinamis(matriks_dasar)
+    for langkah, rasio_mentah in enumerate(perbandingan, start=1):
+        ukuran_lama = matriks_sekarang.shape[0]
+        ukuran_baru = ukuran_lama + 1
+        if ukuran_baru > JUMLAH_MAKSIMUM_KRITERIA:
             raise ValueError(
-                f"Jumlah maksimum kriteria untuk AHP diperluas adalah {MAX_CRITERIA}."
+                f"Jumlah maksimum kriteria untuk AHP diperluas adalah {JUMLAH_MAKSIMUM_KRITERIA}."
             )
         try:
-            ratios = np.array(raw_ratios, dtype=float, copy=True)
-        except (TypeError, ValueError) as exc:
+            rasio = np.array(rasio_mentah, dtype=float, copy=True)
+        except (TypeError, ValueError) as penyebab:
             raise ValueError(
-                f"Perbandingan kriteria tambahan ke-{step_index + 1} harus berupa angka numerik."
-            ) from exc
-        if ratios.ndim != 1 or ratios.shape != (curr_n,):
+                f"Perbandingan kriteria tambahan ke-{langkah} harus berupa angka numerik."
+            ) from penyebab
+        if rasio.shape != (ukuran_lama,):
             raise ValueError(
-                f"Perbandingan kriteria tambahan ke-{step_index + 1} harus berisi tepat "
-                f"{curr_n} rasio, diterima bentuk {ratios.shape}."
+                f"Perbandingan kriteria tambahan ke-{langkah} harus berisi tepat "
+                f"{ukuran_lama} rasio, diterima bentuk {rasio.shape}."
             )
-        if not np.all(np.isfinite(ratios)) or np.any(ratios <= 0.0):
+        if not np.all(np.isfinite(rasio)) or np.any(rasio <= 0.0):
             raise ValueError(
-                f"Semua rasio perbandingan kriteria tambahan ke-{step_index + 1} "
+                f"Semua rasio perbandingan kriteria tambahan ke-{langkah} "
                 "harus bilangan positif hingga."
             )
 
-        expanded = np.ones((next_n, next_n), dtype=float)
-        expanded[:curr_n, :curr_n] = current
-        expanded[curr_n, :curr_n] = ratios
-        expanded[:curr_n, curr_n] = 1.0 / ratios
-        current = expanded
+        matriks_baru = np.ones((ukuran_baru, ukuran_baru), dtype=float)
+        matriks_baru[:ukuran_lama, :ukuran_lama] = matriks_sekarang
+        matriks_baru[ukuran_lama, :ukuran_lama] = rasio
+        matriks_baru[:ukuran_lama, ukuran_lama] = 1.0 / rasio
+        matriks_sekarang = matriks_baru
 
-    return current
+    return matriks_sekarang
 
 
-def calculate_ahp_dynamic(
-    pairwise_matrix: np.ndarray | Sequence[Sequence[float]],
-    criteria_ids: Sequence[str],
+def hitung_ahp_dinamis(
+    matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
+    id_kriteria: Sequence[str],
     *,
     ri: float | None = None,
-) -> AHPResult:
-    """Hitung bobot dan CR aproksimasi AHP untuk n kriteria (3 <= n <= 15)."""
-    matrix = _as_dynamic_pairwise_matrix(pairwise_matrix)
-    n = matrix.shape[0]
+) -> HasilAHP:
+    matriks = _validasi_matriks_perbandingan_dinamis(matriks_perbandingan)
+    jumlah_kriteria = matriks.shape[0]
 
-    ids = tuple(str(cid).strip() for cid in criteria_ids)
-    if len(ids) != n:
+    daftar_id = tuple(str(kode).strip() for kode in id_kriteria)
+    if len(daftar_id) != jumlah_kriteria:
         raise ValueError(
-            f"Jumlah ID kriteria ({len(ids)}) harus sama dengan ukuran matriks AHP ({n})."
+            f"Jumlah ID kriteria ({len(daftar_id)}) harus sama dengan ukuran matriks AHP ({jumlah_kriteria})."
         )
-    if any(not cid for cid in ids) or len(set(ids)) != n:
+    if "" in daftar_id or len(set(daftar_id)) != jumlah_kriteria:
         raise ValueError("ID kriteria tidak boleh kosong atau duplikat.")
 
-    ri_val = get_random_index(n) if ri is None else float(ri)
-    if not np.isfinite(ri_val) or ri_val <= 0.0:
+    nilai_ri = ambil_indeks_acak(jumlah_kriteria) if ri is None else float(ri)
+    if not np.isfinite(nilai_ri) or nilai_ri <= 0.0:
         raise ValueError(
-            f"Random Index (RI) harus bilangan positif hingga, diterima {ri_val!r}."
+            f"Random Index (RI) harus bilangan positif hingga, diterima {nilai_ri!r}."
         )
 
-    col_sums = matrix.sum(axis=0)
-    normalized = matrix / col_sums
-    weights = normalized.mean(axis=1)
+    jumlah_kolom = matriks.sum(axis=0)
+    ternormalisasi = matriks / jumlah_kolom
+    bobot = ternormalisasi.mean(axis=1)
 
-    weighted_sum = matrix @ weights
-    lambda_max = float(np.mean(weighted_sum / weights))
-    ci = float((lambda_max - n) / (n - 1))
-    cr = float(ci / ri_val)
-
-    return AHPResult(
-        weights=weights,
-        cr=cr,
-        lambda_max=lambda_max,
-        ci=ci,
-        criteria=ids,
-    )
+    lambda_max, ci, cr = _hitung_ukuran_konsistensi(matriks, bobot, nilai_ri)
+    return HasilAHP(bobot, cr, lambda_max, ci, daftar_id)
 
 
-compute_ahp = calculate_ahp
-get_baseline_ahp = calculate_ahp
+kalkulasi_ahp = hitung_ahp
+ambil_ahp_dasar = hitung_ahp
 
 __all__ = [
-    "AHPResult",
-    "CRITERIA_IDS",
-    "DEFAULT_PAIRWISE_CSV",
-    "MAX_CRITERIA",
+    "HasilAHP",
+    "ID_KRITERIA",
+    "CSV_PERBANDINGAN_BAWAAN",
+    "JUMLAH_MAKSIMUM_KRITERIA",
     "RI_7",
-    "SAATY_RI",
-    "build_extended_pairwise_matrix",
-    "calculate_ahp",
-    "calculate_ahp_dynamic",
-    "calculate_consistency",
-    "calculate_weights",
-    "compute_ahp",
-    "get_baseline_ahp",
-    "get_random_index",
-    "load_pairwise_matrix",
-    "normalize_pairwise_columns",
+    "RI_SAATY",
+    "perluas_matriks_perbandingan",
+    "hitung_ahp",
+    "hitung_ahp_dinamis",
+    "hitung_konsistensi",
+    "hitung_bobot",
+    "kalkulasi_ahp",
+    "ambil_ahp_dasar",
+    "ambil_indeks_acak",
+    "muat_matriks_perbandingan",
+    "normalisasi_kolom_perbandingan",
 ]

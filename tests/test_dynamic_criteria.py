@@ -5,205 +5,205 @@ import pytest
 
 from prototype import ahp, data, ranking, scenarios
 from prototype.dashboard import (
-    build_active_criteria_context,
-    build_ahp_matrix_rows,
-    build_custom_criterion_spec,
-    build_dashboard_snapshot,
-    load_reference_data,
-    remove_custom_criterion,
-    update_custom_criterion_pairwise,
+    buat_kriteria_tambahan,
+    hapus_kriteria_tambahan,
+    muat_data_acuan,
+    perbarui_perbandingan_kriteria_tambahan,
+    susun_baris_matriks_ahp,
+    susun_kriteria_aktif,
+    susun_ringkasan_dasbor,
 )
 
 
-def test_extended_ahp_preserves_paper_submatrix_and_reciprocals() -> None:
-    base_7 = ahp.load_pairwise_matrix()
-    # C8 dibandingkan terhadap C1..C7; C9 dibandingkan terhadap C1..C8
-    c8_ratios = [1.0, 2.0, 1.0, 0.5, 2.0, 3.0, 3.0]
-    c9_ratios = [0.5, 1.0, 0.5, 1.0 / 3.0, 1.0, 2.0, 2.0, 0.5]
+def test_ahp_diperluas_mempertahankan_submatriks_paper_dan_nilai_kebalikan() -> None:
+    matriks_dasar = ahp.muat_matriks_perbandingan()
+    rasio_c8 = [1.0, 2.0, 1.0, 0.5, 2.0, 3.0, 3.0]
+    rasio_c9 = [0.5, 1.0, 0.5, 1.0 / 3.0, 1.0, 2.0, 2.0, 0.5]
 
-    ext_8 = ahp.build_extended_pairwise_matrix(base_7, [c8_ratios])
-    assert ext_8.shape == (8, 8)
-    assert np.array_equal(ext_8[:7, :7], base_7)
-    assert ext_8[1, 3] == 0.333
-    assert ext_8[7, 7] == 1.0
-    np.testing.assert_allclose(ext_8[7, :7] * ext_8[:7, 7], np.ones(7), atol=1e-15)
+    matriks_8 = ahp.perluas_matriks_perbandingan(matriks_dasar, [rasio_c8])
+    assert matriks_8.shape == (8, 8)
+    assert np.array_equal(matriks_8[:7, :7], matriks_dasar)
+    assert matriks_8[1, 3] == 0.333
+    assert matriks_8[7, 7] == 1.0
+    np.testing.assert_allclose(matriks_8[7, :7] * matriks_8[:7, 7], np.ones(7), atol=1e-15)
 
-    res_8 = ahp.calculate_ahp_dynamic(ext_8, (*ahp.CRITERIA_IDS, "C8"))
-    assert res_8.weights.shape == (8,)
-    assert res_8.weights.sum() == pytest.approx(1.0, abs=1e-12)
-    assert ahp.get_random_index(8) == 1.41
-    assert res_8.cr < 0.10
+    hasil_8 = ahp.hitung_ahp_dinamis(matriks_8, (*ahp.ID_KRITERIA, "C8"))
+    assert hasil_8.bobot.shape == (8,)
+    assert hasil_8.bobot.sum() == pytest.approx(1.0, abs=1e-12)
+    assert ahp.ambil_indeks_acak(8) == 1.41
+    assert hasil_8.cr < 0.10
 
-    ext_9 = ahp.build_extended_pairwise_matrix(base_7, [c8_ratios, c9_ratios])
-    assert ext_9.shape == (9, 9)
-    res_9 = ahp.calculate_ahp_dynamic(ext_9, (*ahp.CRITERIA_IDS, "C8", "C9"))
-    assert res_9.weights.shape == (9,)
-    assert res_9.weights.sum() == pytest.approx(1.0, abs=1e-12)
-    assert ahp.get_random_index(9) == 1.45
-
-
-def test_extended_ahp_detects_inconsistent_pairwise_matrix() -> None:
-    base_7 = ahp.load_pairwise_matrix()
-    # C8 jauh lebih penting dari C4 (padahal C4 paling penting) sekaligus jauh lebih rendah dari C6 (terendah)
-    inconsistent_c8 = [1.0, 1.0, 1.0, 9.0, 1.0, 1.0 / 9.0, 1.0]
-    ext_8 = ahp.build_extended_pairwise_matrix(base_7, [inconsistent_c8])
-    res = ahp.calculate_ahp_dynamic(ext_8, (*ahp.CRITERIA_IDS, "C8"))
-    assert res.cr >= 0.10
+    matriks_9 = ahp.perluas_matriks_perbandingan(matriks_dasar, [rasio_c8, rasio_c9])
+    assert matriks_9.shape == (9, 9)
+    hasil_9 = ahp.hitung_ahp_dinamis(matriks_9, (*ahp.ID_KRITERIA, "C8", "C9"))
+    assert hasil_9.bobot.shape == (9,)
+    assert hasil_9.bobot.sum() == pytest.approx(1.0, abs=1e-12)
+    assert ahp.ambil_indeks_acak(9) == 1.45
 
 
-def test_extended_scenarios_preserve_fixed_weights_and_scale_custom_criteria() -> None:
-    base_7 = ahp.load_pairwise_matrix()
-    ext_9 = ahp.build_extended_pairwise_matrix(
-        base_7,
+def test_ahp_diperluas_mendeteksi_matriks_tidak_konsisten() -> None:
+    matriks_dasar = ahp.muat_matriks_perbandingan()
+    rasio_c8_tidak_konsisten = [1.0, 1.0, 1.0, 9.0, 1.0, 1.0 / 9.0, 1.0]
+    matriks_8 = ahp.perluas_matriks_perbandingan(matriks_dasar, [rasio_c8_tidak_konsisten])
+    hasil = ahp.hitung_ahp_dinamis(matriks_8, (*ahp.ID_KRITERIA, "C8"))
+    assert hasil.cr >= 0.10
+
+
+def test_skenario_menjaga_bobot_tetap_dan_menskala_kriteria_tambahan() -> None:
+    matriks_dasar = ahp.muat_matriks_perbandingan()
+    matriks_9 = ahp.perluas_matriks_perbandingan(
+        matriks_dasar,
         [
             [1.0] * 7,
             [2.0] * 8,
         ],
     )
-    ids_9 = (*ahp.CRITERIA_IDS, "C8", "C9")
-    baseline_9 = ahp.calculate_ahp_dynamic(ext_9, ids_9).weights
+    id_kriteria_9 = (*ahp.ID_KRITERIA, "C8", "C9")
+    bobot_dasar_9 = ahp.hitung_ahp_dinamis(matriks_9, id_kriteria_9).bobot
 
-    for sid in ("S0", "S1", "S2", "S3"):
-        w = scenarios.active_weights(sid, baseline_9, criteria_ids=ids_9)
-        assert w.shape == (9,)
-        assert w.sum() == pytest.approx(1.0, abs=1e-12)
-        if sid == "S0":
-            assert np.array_equal(w, baseline_9)
+    for id_skenario in ("S0", "S1", "S2", "S3"):
+        bobot = scenarios.bobot_aktif(id_skenario, bobot_dasar_9, id_kriteria=id_kriteria_9)
+        assert bobot.shape == (9,)
+        assert bobot.sum() == pytest.approx(1.0, abs=1e-12)
+        if id_skenario == "S0":
+            assert np.array_equal(bobot, bobot_dasar_9)
         else:
-            fixed = scenarios.FIXED_WEIGHTS[sid]
-            for cid, fixed_val in fixed.items():
-                idx = ids_9.index(cid)
-                assert w[idx] == pytest.approx(fixed_val, abs=1e-15)
-            rest_idx = [i for i, cid in enumerate(ids_9) if cid not in fixed]
-            assert w[rest_idx].sum() == pytest.approx(
-                scenarios.REMAINING_TOTAL[sid], abs=1e-12
+            tetap = scenarios.BOBOT_TETAP[id_skenario]
+            for id_kriteria, nilai_tetap in tetap.items():
+                indeks = id_kriteria_9.index(id_kriteria)
+                assert bobot[indeks] == pytest.approx(nilai_tetap, abs=1e-15)
+            indeks_sisa = [
+                indeks
+                for indeks, id_kriteria in enumerate(id_kriteria_9)
+                if id_kriteria not in tetap
+            ]
+            assert bobot[indeks_sisa].sum() == pytest.approx(
+                scenarios.TOTAL_SISA[id_skenario], abs=1e-12
             )
             np.testing.assert_allclose(
-                w[rest_idx] / w[rest_idx].sum(),
-                baseline_9[rest_idx] / baseline_9[rest_idx].sum(),
+                bobot[indeks_sisa] / bobot[indeks_sisa].sum(),
+                bobot_dasar_9[indeks_sisa] / bobot_dasar_9[indeks_sisa].sum(),
                 atol=1e-12,
             )
 
-    note_s1 = scenarios.scenario_note("S1", criteria_ids=ids_9)
-    assert "C8" in note_s1 and "C9" in note_s1 and "0,70" in note_s1
+    catatan_s1 = scenarios.catatan_skenario("S1", id_kriteria=id_kriteria_9)
+    assert "C8" in catatan_s1 and "C9" in catatan_s1 and "0,70" in catatan_s1
 
 
-def test_custom_criterion_definition_rejects_cost_with_zero_to_100() -> None:
-    spec, errors = build_custom_criterion_spec(
-        criterion_id="C8",
-        name="Emisi karbon",
-        unit="indeks 0–100",
-        direction="cost",
-        rule_kind="range_0_100",
-        initial_values=[10.0, 20.0, 30.0, 40.0, 50.0],
-        pairwise_vs_prior={cid: 1.0 for cid in data.CRITERIA_IDS},
-        prior_criteria_ids=data.CRITERIA_IDS,
+def test_kriteria_tambahan_menolak_biaya_dengan_rentang_nol_sampai_100() -> None:
+    spesifikasi, pesan_kesalahan = buat_kriteria_tambahan(
+        id_kriteria="C8",
+        nama="Emisi karbon",
+        satuan="indeks 0–100",
+        arah="cost",
+        jenis_aturan="range_0_100",
+        nilai_awal=[10.0, 20.0, 30.0, 40.0, 50.0],
+        rasio_terhadap_kriteria_sebelumnya={id_kriteria: 1.0 for id_kriteria in data.ID_KRITERIA},
+        id_kriteria_sebelumnya=data.ID_KRITERIA,
     )
-    assert spec is None
-    assert any("cost" in err.lower() and "0–100" in err for err in errors)
+    assert spesifikasi is None
+    assert any("cost" in pesan.lower() and "0–100" in pesan for pesan in pesan_kesalahan)
 
 
-def test_dynamic_validation_reports_offending_custom_cell_and_zero_benefit_column() -> None:
-    paper = data.load_performance()
-    ids_8 = (*data.CRITERIA_IDS, "C8")
+def test_validasi_melaporkan_sel_tambahan_salah_dan_kolom_manfaat_nol() -> None:
+    matriks_paper = data.muat_kinerja()
+    id_kriteria_8 = (*data.ID_KRITERIA, "C8")
 
-    # C8 aturan 1-5: sel A2, C8 = 6.5 harus ditolak
-    mat_1_5 = np.hstack([paper, np.array([[3.0], [6.5], [2.0], [4.0], [5.0]])])
-    errors = data.validate_performance(
-        mat_1_5,
-        criteria_ids=ids_8,
-        custom_rules={"C8": data.rule_spec_for_kind("range_1_5")},
+    matriks_1_5 = np.hstack([matriks_paper, np.array([[3.0], [6.5], [2.0], [4.0], [5.0]])])
+    pesan_kesalahan = data.validasi_kinerja(
+        matriks_1_5,
+        id_kriteria=id_kriteria_8,
+        aturan_kustom={"C8": data.ambil_spesifikasi_aturan("range_1_5")},
     )
-    assert errors == ["A2, C8 harus di antara 1 dan 5 (diterima 6.5)."]
+    assert pesan_kesalahan == ["A2, C8 harus di antara 1 dan 5 (diterima 6.5)."]
 
-    # C8 benefit 0-100 seluruhnya nol harus ditolak untuk penyebut SAW
-    mat_zero = np.hstack([paper, np.zeros((5, 1))])
-    errors_zero = data.validate_performance(
-        mat_zero,
-        criteria_ids=ids_8,
-        custom_rules={"C8": data.rule_spec_for_kind("range_0_100")},
-        require_positive_columns=("C8",),
+    matriks_nol = np.hstack([matriks_paper, np.zeros((5, 1))])
+    pesan_nilai_nol = data.validasi_kinerja(
+        matriks_nol,
+        id_kriteria=id_kriteria_8,
+        aturan_kustom={"C8": data.ambil_spesifikasi_aturan("range_0_100")},
+        kolom_wajib_positif=("C8",),
     )
-    assert errors_zero == ["C8 harus memiliki minimal satu nilai positif."]
+    assert pesan_nilai_nol == ["C8 harus memiliki minimal satu nilai positif."]
 
 
-def test_ranking_supports_5x8_matrix_and_matches_manual_formulas() -> None:
-    paper = data.load_performance()
-    extra_col = np.array([[4.0], [2.0], [3.0], [5.0], [1.0]], dtype=float)
-    mat_8 = np.hstack([paper, extra_col])
-    mask_8 = np.append(data.load_benefit_mask(), True)  # C8 = benefit
-    weights_8 = np.full(8, 1.0 / 8.0, dtype=float)
+def test_peringkat_5x8_sesuai_perhitungan_manual() -> None:
+    matriks_paper = data.muat_kinerja()
+    kolom_tambahan = np.array([[4.0], [2.0], [3.0], [5.0], [1.0]], dtype=float)
+    matriks_8 = np.hstack([matriks_paper, kolom_tambahan])
+    penanda_8 = np.append(data.muat_penanda_manfaat(), True)
+    bobot_8 = np.full(8, 1.0 / 8.0, dtype=float)
 
-    topsis_actual = ranking.topsis_scores(mat_8, weights_8, mask_8)
-    saw_actual = ranking.saw_scores(
-        mat_8, weights_8, mask_8, criteria_ids=(*data.CRITERIA_IDS, "C8")
+    skor_topsis = ranking.skor_topsis(matriks_8, bobot_8, penanda_8)
+    skor_saw = ranking.skor_saw(
+        matriks_8, bobot_8, penanda_8, id_kriteria=(*data.ID_KRITERIA, "C8")
     )
 
-    # Referensi manual TOPSIS 5x8
-    norm_t = mat_8 / np.linalg.norm(mat_8, axis=0)
-    weighted_t = norm_t * weights_8
-    ideal_pos = np.where(mask_8, weighted_t.max(axis=0), weighted_t.min(axis=0))
-    ideal_neg = np.where(mask_8, weighted_t.min(axis=0), weighted_t.max(axis=0))
-    d_pos = np.linalg.norm(weighted_t - ideal_pos, axis=1)
-    d_neg = np.linalg.norm(weighted_t - ideal_neg, axis=1)
-    topsis_expected = d_neg / (d_pos + d_neg)
+    topsis_ternormalisasi = matriks_8 / np.linalg.norm(matriks_8, axis=0)
+    topsis_tertimbang = topsis_ternormalisasi * bobot_8
+    ideal_positif = np.where(penanda_8, topsis_tertimbang.max(axis=0), topsis_tertimbang.min(axis=0))
+    ideal_negatif = np.where(penanda_8, topsis_tertimbang.min(axis=0), topsis_tertimbang.max(axis=0))
+    jarak_positif = np.linalg.norm(topsis_tertimbang - ideal_positif, axis=1)
+    jarak_negatif = np.linalg.norm(topsis_tertimbang - ideal_negatif, axis=1)
+    acuan_topsis = jarak_negatif / (jarak_positif + jarak_negatif)
 
-    # Referensi manual SAW 5x8
-    norm_s = np.empty_like(mat_8)
-    for col_idx in range(8):
-        col = mat_8[:, col_idx]
-        norm_s[:, col_idx] = col / col.max() if mask_8[col_idx] else col.min() / col
-    saw_expected = norm_s @ weights_8
+    saw_ternormalisasi = np.empty_like(matriks_8)
+    for indeks_kolom in range(8):
+        kolom = matriks_8[:, indeks_kolom]
+        if penanda_8[indeks_kolom]:
+            saw_ternormalisasi[:, indeks_kolom] = kolom / kolom.max()
+        else:
+            saw_ternormalisasi[:, indeks_kolom] = kolom.min() / kolom
+    acuan_saw = saw_ternormalisasi @ bobot_8
 
-    np.testing.assert_allclose(topsis_actual, topsis_expected, rtol=0.0, atol=1e-14)
-    np.testing.assert_allclose(saw_actual, saw_expected, rtol=0.0, atol=1e-14)
+    np.testing.assert_allclose(skor_topsis, acuan_topsis, rtol=0.0, atol=1e-14)
+    np.testing.assert_allclose(skor_saw, acuan_saw, rtol=0.0, atol=1e-14)
 
 
-def test_dashboard_snapshot_with_custom_criterion_can_shift_winner_and_map() -> None:
-    alternatives, base_criteria, _, paper_matrix = load_reference_data()
+def test_kriteria_tambahan_bisa_mengubah_pemenang_dan_peta() -> None:
+    alternatif, kriteria_dasar, _, matriks_paper = muat_data_acuan()
 
-    # Tambah C8 dengan bobot sangat tinggi (9x lebih penting) yang mengunggulkan A4
-    spec_c8, errs = build_custom_criterion_spec(
-        criterion_id="C8",
-        name="Kapasitas integrasi parkir komunal",
-        unit="skor 1–5",
-        direction="benefit",
-        rule_kind="range_1_5",
-        initial_values=[1.0, 1.0, 1.0, 5.0, 1.0],
-        pairwise_vs_prior={cid: 9.0 for cid in data.CRITERIA_IDS},
-        prior_criteria_ids=data.CRITERIA_IDS,
+    spesifikasi_c8, pesan_kesalahan = buat_kriteria_tambahan(
+        id_kriteria="C8",
+        nama="Kapasitas integrasi parkir komunal",
+        satuan="skor 1–5",
+        arah="benefit",
+        jenis_aturan="range_1_5",
+        nilai_awal=[1.0, 1.0, 1.0, 5.0, 1.0],
+        rasio_terhadap_kriteria_sebelumnya={id_kriteria: 9.0 for id_kriteria in data.ID_KRITERIA},
+        id_kriteria_sebelumnya=data.ID_KRITERIA,
     )
-    assert errs == [] and spec_c8 is not None
+    assert pesan_kesalahan == [] and spesifikasi_c8 is not None
 
-    ctx = build_active_criteria_context(base_criteria, paper_matrix, [spec_c8])
-    assert ctx.criteria_ids == (*data.CRITERIA_IDS, "C8")
-    assert ctx.default_matrix.shape == (5, 8)
-    assert ctx.pairwise_matrix.shape == (8, 8)
-    assert len(build_ahp_matrix_rows(ctx.pairwise_matrix, ctx.criteria_ids)) == 8
+    konteks = susun_kriteria_aktif(kriteria_dasar, matriks_paper, [spesifikasi_c8])
+    assert konteks.id_kriteria == (*data.ID_KRITERIA, "C8")
+    assert konteks.matriks_bawaan.shape == (5, 8)
+    assert konteks.matriks_perbandingan.shape == (8, 8)
+    assert len(susun_baris_matriks_ahp(konteks.matriks_perbandingan, konteks.id_kriteria)) == 8
 
-    snap = build_dashboard_snapshot(
-        ctx.default_matrix,
+    ringkasan = susun_ringkasan_dasbor(
+        konteks.matriks_bawaan,
         "S0",
-        ctx.benefit_mask,
-        paper_matrix=paper_matrix,
-        criteria_ids=ctx.criteria_ids,
-        custom_rules=ctx.custom_rules,
-        require_positive_columns=ctx.require_positive_columns,
-        pairwise_matrix=ctx.pairwise_matrix,
-        custom_criteria_count=ctx.custom_count,
-        alternatives=alternatives,
+        konteks.penanda_manfaat,
+        matriks_paper=matriks_paper,
+        id_kriteria=konteks.id_kriteria,
+        aturan_tambahan=konteks.aturan_tambahan,
+        kolom_wajib_positif=konteks.kolom_wajib_positif,
+        matriks_perbandingan=konteks.matriks_perbandingan,
+        jumlah_kriteria_tambahan=konteks.jumlah_tambahan,
+        alternatif=alternatif,
     )
-    assert snap.validation_errors == []
-    assert snap.is_modified is True
-    assert snap.ahp_ri == 1.41
-    assert snap.active_weights.shape == (8,)
-    assert snap.active_weights.sum() == pytest.approx(1.0, abs=1e-12)
-    assert snap.active_weights[7] > 0.40  # bobot C8 mendominasi
-    assert snap.topsis is not None
-    assert snap.topsis.top_ids == ("A4",)
-    assert snap.spatial is not None
-    assert snap.spatial.recommended_alternatives == ("A4",)
-    assert snap.spatial.active_node_ids == (
+    assert ringkasan.kesalahan_validasi == []
+    assert ringkasan.matriks_diubah is True
+    assert ringkasan.ri_ahp == 1.41
+    assert ringkasan.bobot_aktif.shape == (8,)
+    assert ringkasan.bobot_aktif.sum() == pytest.approx(1.0, abs=1e-12)
+    assert ringkasan.bobot_aktif[7] > 0.40
+    assert ringkasan.topsis is not None
+    assert ringkasan.topsis.id_pemenang == ("A4",)
+    assert ringkasan.peta is not None
+    assert ringkasan.peta.alternatif_rekomendasi == ("A4",)
+    assert ringkasan.peta.id_simpul_aktif == (
         "N2",
         "N3",
         "N5",
@@ -215,8 +215,7 @@ def test_dashboard_snapshot_with_custom_criterion_can_shift_winner_and_map() -> 
         "N12",
     )
 
-    # Uji pembaruan perbandingan AHP dan penghapusan kriteria kustom
-    updated_list = update_custom_criterion_pairwise([spec_c8], "C8", {"C1": 0.5})
-    assert updated_list[0].pairwise_vs_prior["C1"] == 0.5
-    after_remove = remove_custom_criterion(updated_list, "C8")
-    assert after_remove == []
+    daftar_baru = perbarui_perbandingan_kriteria_tambahan([spesifikasi_c8], "C8", {"C1": 0.5})
+    assert daftar_baru[0].rasio_terhadap_kriteria_sebelumnya["C1"] == 0.5
+    setelah_dihapus = hapus_kriteria_tambahan(daftar_baru, "C8")
+    assert setelah_dihapus == []

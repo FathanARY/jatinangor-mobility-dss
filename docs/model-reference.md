@@ -49,45 +49,56 @@ Pure Python with NumPy only; it never imports Streamlit and holds no mutable glo
 
 | Function | Returns |
 | --- | --- |
-| `load_alternatives(csv_path=DEFAULT_ALTERNATIVES_CSV)` | `list[dict]` with `alternative`, `name`, `description`, in CSV order |
-| `load_criteria(csv_path=DEFAULT_CRITERIA_CSV)` | `list[dict]` with `criterion`, `name`, `unit`, `direction`, in CSV order |
-| `load_benefit_mask(csv_path=DEFAULT_CRITERIA_CSV)` | `np.ndarray` of `bool`, shape `(7,)`, `True` for benefits |
-| `load_performance(csv_path=DEFAULT_PERFORMANCE_CSV)` | `np.ndarray` of `float`, shape `(5, 7)`, rows A1–A5, columns C1–C7 |
-| `validate_performance(matrix)` | `list[str]`; empty means valid |
-| `reset_performance()` | fresh copy of the paper matrix |
+| `muat_alternatif(jalur_csv=CSV_ALTERNATIF_BAWAAN)` | `list[dict]` with `alternative`, `name`, `description`, in CSV order |
+| `muat_kriteria(jalur_csv=CSV_KRITERIA_BAWAAN)` | `list[dict]` with `criterion`, `name`, `unit`, `direction`, in CSV order |
+| `muat_penanda_manfaat(jalur_csv=CSV_KRITERIA_BAWAAN)` | `np.ndarray` of `bool`, shape `(7,)`, `True` for benefits |
+| `muat_kinerja(jalur_csv=CSV_KINERJA_BAWAAN)` | `np.ndarray` of `float`, shape `(5, 7)`, rows A1–A5, columns C1–C7 |
+| `validasi_kinerja(matriks)` | `list[str]`; empty means valid |
+| `reset_kinerja()` | fresh copy of the paper matrix |
 
 Two behaviours the dashboard depends on:
 
-- **Row order is enforced, not assumed.** `load_performance` and `load_alternatives` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally. The error names the first divergent row and the expected ID; duplicate IDs are rejected separately.
-- **Directions come from the data.** `load_benefit_mask()` derives the mask from `criteria.csv` on every call, so editing the CSV changes the mask without a code change. An unrecognised `direction` raises `ValueError` rather than being treated as a cost, because a typo would otherwise silently flip a criterion. The validation ranges are the exception: they are keyed by criterion ID, since `criteria.csv` carries no bound column and C7 is a benefit that still scores 1–5.
+- **Row order is enforced, not assumed.** `muat_kinerja` and `muat_alternatif` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally. The error names the first divergent row and the expected ID; duplicate IDs are rejected separately.
+- **Directions come from the data.** `muat_penanda_manfaat()` derives the mask from `criteria.csv` on every call, so editing the CSV changes the mask without a code change. An unrecognised `direction` raises `ValueError` rather than being treated as a cost, because a typo would otherwise silently flip a criterion. The validation ranges are the exception: they are keyed by criterion ID, since `criteria.csv` carries no bound column and C7 is a benefit that still scores 1–5.
 
 Files are read as `utf-8-sig`, so a UTF-8 file carrying a BOM — an Excel "CSV UTF-8" export, for instance — loads normally instead of reporting the key column as missing.
 
-`validate_performance` names the offending cell in every message, for example `A2, C4 harus di antara 1 dan 5 (diterima 7).` It has two reporting modes, and the difference matters to the dashboard:
+`validasi_kinerja` names the offending cell in every message, for example `A2, C4 harus di antara 1 dan 5 (diterima 7).` It has two reporting modes, and the difference matters to the dashboard:
 
 - a cell that is not finite (NaN or infinite) is reported first and exclusively, since comparing NaN against a range bound yields nothing useful;
 - otherwise every finite cell outside its range is reported, not just the first one.
 
 Either way the result is a `list[str]`, never an exception, so the dashboard can hide rankings whenever it is non-empty.
 
-### Role 2 interface (`prototype/scenarios.py`)
+### Role 2 interfaces (`prototype/ahp.py`, `prototype/scenarios.py`)
 
 Pure Python with NumPy only; it never imports Streamlit and holds no mutable global state.
 
 | Name | Returns |
 | --- | --- |
-| `SCENARIO_IDS` | `("S0", "S1", "S2", "S3")` |
-| `SCENARIO_LABELS` | `dict[str, str]`, ID → display label (`"S1"` → `"S1 · Biaya"`) |
-| `active_weights(scenario_id, baseline)` | `np.ndarray` of `float`, shape `(7,)`, sum `1.0`, C1–C7 order |
+| `muat_matriks_perbandingan()` | Original `7 × 7` matrix from the paper CSV |
+| `hitung_ahp()` | `HasilAHP` with `.bobot` and `.cr`, also unpackable as `(bobot, cr)` |
+| `hitung_ahp_dinamis(matriks_perbandingan, id_kriteria)` | `HasilAHP` for an extended pairwise matrix |
+| `ID_SKENARIO` | `("S0", "S1", "S2", "S3")` |
+| `LABEL_SKENARIO` | `dict[str, str]`, ID → display label (`"S1"` → `"S1 · Biaya"`) |
+| `bobot_aktif(id_skenario, bobot_dasar)` | `np.ndarray` of `float`, shape `(7,)`, sum `1.0`, C1–C7 order |
 | `format_cr(cr)` | `str`, for example `"CR 0,0059 (aproksimasi)"` |
-| `scenario_note(scenario_id)` | `str` naming which criteria are fixed and the total of the rest |
+| `catatan_skenario(id_skenario)` | `str` naming which criteria are fixed and the total of the rest |
 
 Behaviours the dashboard and ranking tests depend on:
 
-- **Functions take the ID, not the label.** `active_weights("S1", ...)` is correct; `"S1 · Biaya"` raises `ValueError`. Labels live only in `SCENARIO_LABELS`.
+- **Functions take the ID, not the label.** `bobot_aktif("S1", ...)` is correct; `"S1 · Biaya"` raises `ValueError`. Labels live only in `LABEL_SKENARIO`.
 - **Every preset starts from the baseline.** The input array is never modified. `S0` returns a copy, so switching S0 → S1 → S2 → S3 → S0 returns identical weights.
 - **No rounding.** Weights keep full precision; rounding to four decimals happens only in `app.py`.
-- **Invalid input raises `ValueError`:** unknown scenario ID, baseline not of shape `(7,)` (or `(len(criteria_ids),)` when extended criteria IDs are explicitly supplied), or baseline with non-finite or non-positive values.
+- **Invalid input raises `ValueError`:** unknown scenario ID, baseline not of shape `(7,)` (or `(len(id_kriteria),)` when extended criteria IDs are explicitly supplied), or baseline with non-finite or non-positive values.
+
+### Role 3 interface (`prototype/ranking.py`)
+
+| Function | Returns |
+| --- | --- |
+| `skor_topsis(matriks, bobot, penanda_manfaat)` | Five scores in A1–A5 order |
+| `skor_saw(matriks, bobot, penanda_manfaat)` | Five scores in A1–A5 order |
+| `urutkan_skor(skor)` | Dictionary keyed by alternative ID with `score` and `rank` for each result |
 
 ## Dynamic custom criteria (extended AHP $n \times n$)
 
@@ -95,8 +106,8 @@ To support exploratory sensitivity analysis beyond the seven paper criteria (`C1
 
 1. **Custom criterion definition.** Each custom criterion specifies a non-empty `name`, `unit`, `direction` (`benefit` or `cost`), and a validation rule preset (`range_1_5`: 1–5 fractional allowed; `positive`: > 0; or `range_0_100`: 0–100 with at least one positive value). A `cost` criterion may not use `range_0_100` because SAW cost normalization (`min / value`) forbids zero.
 2. **Extended AHP pairwise matrix.** The upper-left `7 × 7` block always comes verbatim from `data/ahp_pairwise.csv` (keeping `0.333` as supplied). Each added criterion supplies positive Saaty ratios against all prior criteria; reciprocal entries are computed automatically as `1 / ratio` with `1.0` on the diagonal. Weights and approximate `lambda_max` use the same column-normalization and row-average method at full float precision, with Saaty's Random Index table `RI(n)` (`7 → 1.32`, `8 → 1.41`, `9 → 1.45`, `10 → 1.49`, `11 → 1.51`, `12 → 1.48`, `13 → 1.56`, `14 → 1.57`, `15 → 1.59`). If `CR >= 0.10`, the dashboard displays an inconsistency warning while keeping rankings visible for interactive tuning; invalid performance cells still hide all outputs.
-3. **Extended scenario weights (`S0–S3`).** Passing `criteria_ids` (`C1–C7` followed by custom IDs) to `scenarios.active_weights()` keeps the scenario's fixed weights exact (`S1`: `C6 = 0.25`, `C7 = 0.05`; `S2`: `C1 = 0.40`; `S3`: `C3 = 0.30`, `C4 = 0.30`) and scales all remaining criteria — including `C8+` — proportionally to the scenario's remaining total (`0.70`, `0.60`, `0.40`) so weights always sum to `1.0`.
-4. **Extended ranking (`5 × n`).** `prototype/ranking.py` accepts any `5 × n` ($n \ge 1$) matrix paired with length-`n` weights and boolean `benefit_mask`, preserving exact behavior for `5 × 7`.
+3. **Extended scenario weights (`S0–S3`).** Passing `id_kriteria` (`C1–C7` followed by custom IDs) to `scenarios.bobot_aktif()` keeps the scenario's fixed weights exact (`S1`: `C6 = 0.25`, `C7 = 0.05`; `S2`: `C1 = 0.40`; `S3`: `C3 = 0.30`, `C4 = 0.30`) and scales all remaining criteria — including `C8+` — proportionally to the scenario's remaining total (`0.70`, `0.60`, `0.40`) so weights always sum to `1.0`.
+4. **Extended ranking (`5 × n`).** `prototype/ranking.py` accepts any `5 × n` ($n \ge 1$) matrix paired with length-`n` weights and boolean `penanda_manfaat`, preserving exact behavior for `5 × 7`.
 
 ## Conceptual spatial corridor map (`prototype/spatial.py`)
 

@@ -1,63 +1,62 @@
 import csv
 from pathlib import Path
 
-from prototype.ahp import calculate_ahp
-from prototype.data import load_benefit_mask, load_performance
-from prototype.ranking import rank_scores, saw_scores, topsis_scores
-from prototype.scenarios import active_weights
-
-ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_PATH = ROOT / "tests" / "fixtures" / "expected_rankings.csv"
+from prototype.ahp import hitung_ahp
+from prototype.data import muat_kinerja, muat_penanda_manfaat
+from prototype.ranking import skor_saw, skor_topsis, urutkan_skor
+from prototype.scenarios import bobot_aktif
 
 
-def load_project_inputs():
-    matrix = load_performance()
-    benefit_mask = load_benefit_mask()
-    ahp_result = calculate_ahp()
-    return matrix, benefit_mask, ahp_result.weights
+DIREKTORI_PROYEK = Path(__file__).resolve().parents[1]
+CSV_PERINGKAT_ACUAN = DIREKTORI_PROYEK / "tests" / "fixtures" / "expected_rankings.csv"
 
 
-def test_all_fixture_scores_and_ranks_match():
-    matrix, benefit_mask, baseline_weights = load_project_inputs()
+def muat_masukan_proyek():
+    matriks = muat_kinerja()
+    penanda_manfaat = muat_penanda_manfaat()
+    hasil_ahp = hitung_ahp()
+    return matriks, penanda_manfaat, hasil_ahp.bobot
 
-    with FIXTURE_PATH.open(encoding="utf-8", newline="") as handle:
-        fixture_rows = list(csv.DictReader(handle))
 
-    assert len(fixture_rows) == 25
+def test_semua_skor_dan_peringkat_sesuai_acuan():
+    matriks, penanda_manfaat, bobot_dasar = muat_masukan_proyek()
 
-    for row in fixture_rows:
-        method = row["method"]
-        scenario = row["scenario"]
-        alternative = row["alternative"]
-        expected_score = float(row["score"])
-        expected_rank = int(row["rank"])
+    with CSV_PERINGKAT_ACUAN.open(encoding="utf-8", newline="") as berkas:
+        baris_acuan = list(csv.DictReader(berkas))
 
-        weights = active_weights(scenario, baseline_weights)
+    assert len(baris_acuan) == 25
 
-        if method == "TOPSIS":
-            scores = topsis_scores(matrix, weights, benefit_mask)
-        elif method == "SAW":
-            assert scenario == "S0"
-            scores = saw_scores(matrix, weights, benefit_mask)
+    for baris in baris_acuan:
+        metode = baris["method"]
+        skenario = baris["scenario"]
+        alternatif = baris["alternative"]
+        skor_acuan = float(baris["score"])
+        peringkat_acuan = int(baris["rank"])
+
+        bobot = bobot_aktif(skenario, bobot_dasar)
+
+        if metode == "TOPSIS":
+            skor = skor_topsis(matriks, bobot, penanda_manfaat)
+        elif metode == "SAW":
+            assert skenario == "S0"
+            skor = skor_saw(matriks, bobot, penanda_manfaat)
         else:
-            raise AssertionError(f"Metode tidak dikenal: {method}")
+            raise AssertionError(f"Metode tidak dikenal: {metode}")
 
-        result = rank_scores(scores)[alternative]
+        hasil = urutkan_skor(skor)[alternatif]
 
-        # Fixture menyimpan skor hingga empat angka desimal.
-        assert round(result["score"], 4) == round(expected_score, 4)
-        assert result["rank"] == expected_rank
+        assert round(hasil["score"], 4) == round(skor_acuan, 4)
+        assert hasil["rank"] == peringkat_acuan
 
 
-def test_s1_a5_c6_sensitivity_case():
-    matrix, benefit_mask, baseline_weights = load_project_inputs()
-    changed_matrix = matrix.copy()
+def test_sensitivitas_a5_c6_di_s1():
+    matriks, penanda_manfaat, bobot_dasar = muat_masukan_proyek()
+    matriks_edit = matriks.copy()
 
-    # Kasus sensitivitas yang ditetapkan pada rencana kerja Role 3.
-    changed_matrix[4, 5] = 1.0
+    matriks_edit[4, 5] = 1.0
 
-    weights = active_weights("S1", baseline_weights)
-    result = rank_scores(topsis_scores(changed_matrix, weights, benefit_mask))
+    bobot = bobot_aktif("S1", bobot_dasar)
+    hasil = urutkan_skor(skor_topsis(matriks_edit, bobot, penanda_manfaat))
 
-    assert result["A5"]["score"] == 1.0
-    assert result["A5"]["rank"] == 1
+    assert hasil["A5"]["score"] == 1.0
+    assert hasil["A5"]["rank"] == 1

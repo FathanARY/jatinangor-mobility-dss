@@ -9,19 +9,19 @@ import numpy as np
 import pytest
 
 from prototype.data import (
-    ALTERNATIVE_IDS,
-    CRITERIA_IDS,
-    DEFAULT_PERFORMANCE_CSV,
-    benefit_mask_from_criteria,
-    load_alternatives,
-    load_benefit_mask,
-    load_criteria,
-    load_performance,
-    reset_performance,
-    validate_performance,
+    ID_ALTERNATIF,
+    ID_KRITERIA,
+    CSV_KINERJA_BAWAAN,
+    buat_penanda_manfaat,
+    muat_alternatif,
+    muat_penanda_manfaat,
+    muat_kriteria,
+    muat_kinerja,
+    reset_kinerja,
+    validasi_kinerja,
 )
 
-PAPER_PERFORMANCE = np.array(
+KINERJA_PAPER = np.array(
     [
         [68.5, 185.0, 52.0, 3.2, 65.0, 2.0, 4.0],
         [78.0, 210.0, 88.0, 1.8, 45.0, 3.0, 4.0],
@@ -32,23 +32,23 @@ PAPER_PERFORMANCE = np.array(
 )
 
 
-def test_constants_keep_paper_order() -> None:
-    assert ALTERNATIVE_IDS == ("A1", "A2", "A3", "A4", "A5")
-    assert CRITERIA_IDS == ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
+def test_konstanta_menjaga_urutan_paper() -> None:
+    assert ID_ALTERNATIF == ("A1", "A2", "A3", "A4", "A5")
+    assert ID_KRITERIA == ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
 
-def test_load_performance_returns_paper_matrix() -> None:
-    matrix = load_performance()
+def test_muat_kinerja_mengembalikan_matriks_paper() -> None:
+    matriks = muat_kinerja()
 
-    assert isinstance(matrix, np.ndarray)
-    assert matrix.shape == (5, 7)
-    assert matrix.dtype == float
-    assert np.array_equal(matrix, PAPER_PERFORMANCE)
+    assert isinstance(matriks, np.ndarray)
+    assert matriks.shape == (5, 7)
+    assert matriks.dtype == float
+    assert np.array_equal(matriks, KINERJA_PAPER)
 
 
-def test_load_performance_rejects_out_of_order_rows(tmp_path: Path) -> None:
-    shuffled = tmp_path / "performance.csv"
-    shuffled.write_text(
+def test_muat_kinerja_menolak_baris_salah_urutan(tmp_path: Path) -> None:
+    urutan_acak = tmp_path / "performance.csv"
+    urutan_acak.write_text(
         "alternative,C1,C2,C3,C4,C5,C6,C7\n"
         "A5,44.8,95.0,92.0,1.2,90.0,5.0,5.0\n"
         "A2,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
@@ -59,27 +59,22 @@ def test_load_performance_rejects_out_of_order_rows(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="Urutan ID salah pada baris 2"):
-        load_performance(shuffled)
+        muat_kinerja(urutan_acak)
 
 
-def test_load_criteria_exposes_names_units_and_directions() -> None:
-    criteria = load_criteria()
+def test_muat_kriteria_memberi_nama_satuan_dan_arah() -> None:
+    kriteria = muat_kriteria()
 
-    assert [item["criterion"] for item in criteria] == list(CRITERIA_IDS)
-    assert criteria[0]["name"] == "Rata-rata tundaan"
-    assert criteria[0]["unit"] == "detik/kendaraan"
-    assert criteria[2]["unit"] == "indeks 0–100"
-    assert criteria[3]["direction"] == "cost"
-    assert criteria[6]["direction"] == "benefit"
+    assert [entri["criterion"] for entri in kriteria] == list(ID_KRITERIA)
+    assert kriteria[0]["name"] == "Rata-rata tundaan"
+    assert kriteria[0]["unit"] == "detik/kendaraan"
+    assert kriteria[2]["unit"] == "indeks 0–100"
+    assert kriteria[3]["direction"] == "cost"
+    assert kriteria[6]["direction"] == "benefit"
 
 
-def test_criteria_names_are_transcribed_verbatim_from_the_paper() -> None:
-    # AGENTS.md menyebut data/*.csv sebagai transkripsi Paper UTS, jadi teks
-    # kriteria harus sama persis dengan Tabel III, bukan parafrase. C5 sempat
-    # tertulis "Akses dan keterandalan feeder" sementara paper memakai garis
-    # miring; selisih itu tidak mengubah hitungan tetapi membuat dokumen dan
-    # data tidak lagi bisa dicocokkan baris demi baris.
-    paper_names = {
+def test_nama_kriteria_sama_persis_dengan_paper() -> None:
+    nama_di_paper = {
         "C1": "Rata-rata tundaan",
         "C2": "Antrean maksimum",
         "C3": "Kelayakan berjalan kaki",
@@ -89,23 +84,22 @@ def test_criteria_names_are_transcribed_verbatim_from_the_paper() -> None:
         "C7": "Keselarasan antar-lembaga",
     }
 
-    criteria = load_criteria()
+    kriteria = muat_kriteria()
 
-    assert {item["criterion"]: item["name"] for item in criteria} == paper_names
-
-
-def test_benefit_mask_is_derived_from_criteria_csv() -> None:
-    mask = load_benefit_mask()
-
-    assert mask.dtype == bool
-    assert mask.shape == (7,)
-    # C1, C2, C4, C6 = cost; C3, C5, C7 = benefit
-    assert mask.tolist() == [False, False, True, False, True, False, True]
+    assert {entri["criterion"]: entri["name"] for entri in kriteria} == nama_di_paper
 
 
-def test_benefit_mask_follows_changed_direction(tmp_path: Path) -> None:
-    changed = tmp_path / "criteria.csv"
-    rows = [
+def test_penanda_manfaat_berasal_dari_csv_kriteria() -> None:
+    penanda = muat_penanda_manfaat()
+
+    assert penanda.dtype == bool
+    assert penanda.shape == (7,)
+    assert penanda.tolist() == [False, False, True, False, True, False, True]
+
+
+def test_penanda_manfaat_mengikuti_perubahan_arah(tmp_path: Path) -> None:
+    csv_arah_baru = tmp_path / "criteria.csv"
+    baris = [
         "criterion,name,unit,direction",
         "C1,Rata-rata tundaan,detik/kendaraan,benefit",
         "C2,Antrean maksimum,meter,cost",
@@ -115,33 +109,33 @@ def test_benefit_mask_follows_changed_direction(tmp_path: Path) -> None:
         "C6,Beban biaya CAPEX–OPEX,skor 1–5,cost",
         "C7,Keselarasan antar-lembaga,skor 1–5,benefit",
     ]
-    changed.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    csv_arah_baru.write_text("\n".join(baris) + "\n", encoding="utf-8")
 
-    mask = load_benefit_mask(changed)
+    penanda = muat_penanda_manfaat(csv_arah_baru)
 
-    assert mask.tolist() == [True, False, False, False, True, False, True]
-
-
-def test_load_alternatives_describes_five_packages() -> None:
-    alternatives = load_alternatives()
-
-    assert [item["alternative"] for item in alternatives] == list(ALTERNATIVE_IDS)
-    assert alternatives[1]["name"] == "Trotoar dan penyeberangan inklusif"
-    assert alternatives[4]["name"] == "Paket terpadu"
-    assert all(item["description"] for item in alternatives)
+    assert penanda.tolist() == [True, False, False, False, True, False, True]
 
 
-def test_loaders_reject_malformed_csv(tmp_path: Path) -> None:
-    missing_column = tmp_path / "criteria.csv"
-    missing_column.write_text(
+def test_muat_alternatif_mendeskripsikan_lima_paket() -> None:
+    alternatif = muat_alternatif()
+
+    assert [entri["alternative"] for entri in alternatif] == list(ID_ALTERNATIF)
+    assert alternatif[1]["name"] == "Trotoar dan penyeberangan inklusif"
+    assert alternatif[4]["name"] == "Paket terpadu"
+    assert all(entri["description"] for entri in alternatif)
+
+
+def test_pembaca_menolak_csv_tidak_valid(tmp_path: Path) -> None:
+    kolom_hilang = tmp_path / "criteria.csv"
+    kolom_hilang.write_text(
         "criterion,name,unit\nC1,Rata-rata tundaan,detik/kendaraan\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="direction"):
-        load_criteria(missing_column)
+        muat_kriteria(kolom_hilang)
 
-    unknown_direction = tmp_path / "bad_direction.csv"
-    unknown_direction.write_text(
+    arah_tidak_dikenal = tmp_path / "bad_direction.csv"
+    arah_tidak_dikenal.write_text(
         "criterion,name,unit,direction\n"
         "C1,Rata-rata tundaan,detik/kendaraan,tinggi\n"
         "C2,Antrean maksimum,meter,cost\n"
@@ -153,283 +147,265 @@ def test_loaders_reject_malformed_csv(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="benefit"):
-        load_criteria(unknown_direction)
+        muat_kriteria(arah_tidak_dikenal)
 
-    empty = tmp_path / "empty.csv"
-    empty.write_text("criterion,name,unit,direction\n", encoding="utf-8")
+    csv_kosong = tmp_path / "empty.csv"
+    csv_kosong.write_text("criterion,name,unit,direction\n", encoding="utf-8")
     with pytest.raises(ValueError, match="tidak berisi"):
-        load_criteria(empty)
+        muat_kriteria(csv_kosong)
 
     with pytest.raises(FileNotFoundError):
-        load_criteria(tmp_path / "does-not-exist.csv")
+        muat_kriteria(tmp_path / "does-not-exist.csv")
 
-    partial_performance = tmp_path / "performance.csv"
-    partial_performance.write_text(
+    kinerja_sebagian = tmp_path / "performance.csv"
+    kinerja_sebagian.write_text(
         "alternative,C1,C2,C3,C4,C5,C6,C7\nA1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="harus 5"):
-        load_performance(partial_performance)
+        muat_kinerja(kinerja_sebagian)
 
 
-def test_module_does_not_import_streamlit() -> None:
+def test_modul_tidak_mengimpor_streamlit() -> None:
     assert "streamlit" not in sys.modules
 
-    data_source = Path(__file__).resolve().parents[1] / "prototype" / "data.py"
-    tree = ast.parse(data_source.read_text(encoding="utf-8"))
-    imported_modules: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported_modules.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported_modules.add(node.module.split(".")[0])
+    kode_data = Path(__file__).resolve().parents[1] / "prototype" / "data.py"
+    pohon_sintaks = ast.parse(kode_data.read_text(encoding="utf-8"))
+    modul_diimpor: set[str] = set()
+    for simpul in ast.walk(pohon_sintaks):
+        if isinstance(simpul, ast.Import):
+            modul_diimpor.update(alias_impor.name.split(".")[0] for alias_impor in simpul.names)
+        elif isinstance(simpul, ast.ImportFrom) and simpul.module:
+            modul_diimpor.add(simpul.module.split(".")[0])
 
-    assert "streamlit" not in imported_modules
+    assert "streamlit" not in modul_diimpor
 
 
-def test_benefit_mask_helper_rejects_wrong_length() -> None:
+def test_penanda_manfaat_menolak_jumlah_kriteria_salah() -> None:
     with pytest.raises(ValueError, match="7"):
-        benefit_mask_from_criteria([{"criterion": "C1", "direction": "cost"}])
+        buat_penanda_manfaat([{"criterion": "C1", "direction": "cost"}])
 
 
-def test_paper_matrix_is_valid() -> None:
-    assert validate_performance(load_performance()) == []
+def test_matriks_paper_valid() -> None:
+    assert validasi_kinerja(muat_kinerja()) == []
 
 
-def test_validation_names_the_offending_cell() -> None:
-    matrix = load_performance()
-    matrix[1, 3] = 7.0  # A2, C4 di luar rentang 1-5
+def test_validasi_menyebut_sel_yang_salah() -> None:
+    matriks = muat_kinerja()
+    matriks[1, 3] = 7.0
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert errors == ["A2, C4 harus di antara 1 dan 5 (diterima 7)."]
-
-
-def test_validation_accepts_fractional_scores_in_range() -> None:
-    matrix = load_performance()
-    matrix[0, 3] = 2.5  # C4 menerima pecahan
-    matrix[0, 5] = 1.25  # C6 menerima pecahan
-
-    assert validate_performance(matrix) == []
+    assert pesan_kesalahan == ["A2, C4 harus di antara 1 dan 5 (diterima 7)."]
 
 
-def test_validation_rejects_non_positive_queue_and_delay() -> None:
-    matrix = load_performance()
-    matrix[1, 0] = 0.0  # C1 harus > 0
-    matrix[2, 1] = -5.0  # C2 harus > 0
+def test_validasi_menerima_pecahan_dalam_rentang() -> None:
+    matriks = muat_kinerja()
+    matriks[0, 3] = 2.5
+    matriks[0, 5] = 1.25
 
-    errors = validate_performance(matrix)
-
-    assert "A2, C1 harus lebih besar dari 0 (diterima 0)." in errors
-    assert "A3, C2 harus lebih besar dari 0 (diterima -5)." in errors
+    assert validasi_kinerja(matriks) == []
 
 
-def test_validation_enforces_index_range_for_c3_and_c5() -> None:
-    matrix = load_performance()
-    matrix[0, 2] = 150.0  # C3 di atas 100
-    matrix[4, 4] = -1.0  # C5 di bawah 0
+def test_validasi_menolak_antrean_dan_tundaan_nol_atau_negatif() -> None:
+    matriks = muat_kinerja()
+    matriks[1, 0] = 0.0
+    matriks[2, 1] = -5.0
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert "A1, C3 harus di antara 0 dan 100 (diterima 150)." in errors
-    assert "A5, C5 harus di antara 0 dan 100 (diterima -1)." in errors
-
-
-def test_validation_requires_one_positive_value_per_saw_denominator() -> None:
-    matrix = load_performance()
-    matrix[:, 2] = 0.0  # seluruh kolom C3 nol
-
-    errors = validate_performance(matrix)
-
-    assert errors == ["C3 harus memiliki minimal satu nilai positif."]
+    assert "A2, C1 harus lebih besar dari 0 (diterima 0)." in pesan_kesalahan
+    assert "A3, C2 harus lebih besar dari 0 (diterima -5)." in pesan_kesalahan
 
 
-def test_validation_requires_one_positive_value_on_c5_column() -> None:
-    # C5 punya aturan yang sama dengan C3. Tanpa tes ini, menghapus "C5" dari
-    # daftar kriteria yang wajib positif tidak menggagalkan suite.
-    matrix = load_performance()
-    matrix[:, 4] = 0.0
+def test_validasi_menegakkan_rentang_indeks_c3_dan_c5() -> None:
+    matriks = muat_kinerja()
+    matriks[0, 2] = 150.0
+    matriks[4, 4] = -1.0
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert errors == ["C5 harus memiliki minimal satu nilai positif."]
-
-
-def test_validation_accepts_exact_range_boundaries() -> None:
-    # Batas bawah dan atas bersifat inklusif: 0.0 untuk C3/C5, serta 1.0 dan
-    # 5.0 untuk C4/C6/C7.
-    matrix = load_performance()
-    matrix[0, 2] = 0.0  # C3 batas bawah; kolom masih punya nilai positif lain
-    matrix[0, 4] = 0.0  # C5 batas bawah
-    matrix[1, 3] = 1.0  # C4 batas bawah
-    matrix[2, 3] = 5.0  # C4 batas atas
-    matrix[3, 5] = 1.0  # C6 batas bawah
-    matrix[4, 5] = 5.0  # C6 batas atas
-    matrix[0, 6] = 1.0  # C7 batas bawah
-    matrix[1, 6] = 5.0  # C7 batas atas
-
-    assert validate_performance(matrix) == []
+    assert "A1, C3 harus di antara 0 dan 100 (diterima 150)." in pesan_kesalahan
+    assert "A5, C5 harus di antara 0 dan 100 (diterima -1)." in pesan_kesalahan
 
 
-def test_validation_returns_messages_for_ndarray_subclasses() -> None:
-    # np.matrix adalah subclass ndarray 2D. Sebelum diperbaiki, fungsi ini
-    # melempar TypeError alih-alih mengembalikan daftar pesan.
+def test_validasi_mewajibkan_nilai_positif_untuk_penyebut_saw() -> None:
+    matriks = muat_kinerja()
+    matriks[:, 2] = 0.0
+
+    pesan_kesalahan = validasi_kinerja(matriks)
+
+    assert pesan_kesalahan == ["C3 harus memiliki minimal satu nilai positif."]
+
+
+def test_validasi_mewajibkan_nilai_positif_di_c5() -> None:
+    matriks = muat_kinerja()
+    matriks[:, 4] = 0.0
+
+    pesan_kesalahan = validasi_kinerja(matriks)
+
+    assert pesan_kesalahan == ["C5 harus memiliki minimal satu nilai positif."]
+
+
+def test_validasi_menerima_nilai_batas() -> None:
+    matriks = muat_kinerja()
+    matriks[0, 2] = 0.0
+    matriks[0, 4] = 0.0
+    matriks[1, 3] = 1.0
+    matriks[2, 3] = 5.0
+    matriks[3, 5] = 1.0
+    matriks[4, 5] = 5.0
+    matriks[0, 6] = 1.0
+    matriks[1, 6] = 5.0
+
+    assert validasi_kinerja(matriks) == []
+
+
+def test_validasi_memberi_pesan_untuk_turunan_ndarray() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", PendingDeprecationWarning)
-        matrix = np.matrix(load_performance())
+        matriks = np.matrix(muat_kinerja())
 
-    assert validate_performance(matrix) == []
+    assert validasi_kinerja(matriks) == []
 
 
-def test_validation_never_raises_for_non_matrix_input() -> None:
-    # Kontraknya: selalu mengembalikan daftar pesan, tidak pernah melempar.
-    # Ini jalur yang bisa dicapai dari editor tabel di dashboard. Semua input
-    # di bawah tidak bisa dibaca sebagai matriks 5x7, jadi harus menghasilkan
-    # pesan, bukan daftar kosong dan bukan exception.
-    unusable: list[object] = [
+def test_validasi_memberi_pesan_untuk_masukan_bukan_matriks() -> None:
+    masukan_tidak_valid: list[object] = [
         None,
         {"a": [1] * 7},
         np.float64(5.0),
-        [[1, 2, 3], [4, 5], [6, 7, 8]],  # list bergerigi
-        (value for value in range(35)),  # generator, bukan urutan 5x7
+        [[1, 2, 3], [4, 5], [6, 7, 8]],
+        (nilai for nilai in range(35)),
         ["a"] * 35,
     ]
 
-    for value in unusable:
-        result = validate_performance(value)
-        assert isinstance(result, list)
-        assert result != [], f"input {type(value).__name__} seharusnya dilaporkan tidak valid"
-        assert all(isinstance(message, str) for message in result)
+    for nilai in masukan_tidak_valid:
+        hasil = validasi_kinerja(nilai)
+        assert isinstance(hasil, list)
+        assert hasil != [], f"input {type(nilai).__name__} seharusnya dilaporkan tidak valid"
+        assert all(isinstance(pesan, str) for pesan in hasil)
 
 
-def test_validation_accepts_equivalent_representations_of_the_paper_matrix() -> None:
-    # Bentuk lain dari matriks yang sama tetap valid: masked array dengan mask
-    # kosong, object-dtype berisi string numerik, dan integer dtype.
-    paper = load_performance()
-    equivalents: list[object] = [
-        np.ma.masked_array(paper.copy()),
-        np.array(paper, dtype=object).astype(str),
-        paper.astype(int),
+def test_validasi_menerima_bentuk_setara_matriks_paper() -> None:
+    matriks_paper = muat_kinerja()
+    bentuk_setara: list[object] = [
+        np.ma.masked_array(matriks_paper.copy()),
+        np.array(matriks_paper, dtype=object).astype(str),
+        matriks_paper.astype(int),
     ]
 
-    for value in equivalents:
-        assert validate_performance(value) == []
+    for nilai in bentuk_setara:
+        assert validasi_kinerja(nilai) == []
 
 
-def test_validation_reports_none_cell_like_an_empty_editor_cell() -> None:
-    matrix = np.array(load_performance(), dtype=object)
-    matrix[0, 2] = None
+def test_validasi_melaporkan_none_sebagai_sel_kosong() -> None:
+    matriks = np.array(muat_kinerja(), dtype=object)
+    matriks[0, 2] = None
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert errors == ["A1, C3 harus berupa angka hingga."]
-
-
-def test_validation_reports_range_errors_and_the_zero_denominator_rule() -> None:
-    # Kolom yang seluruhnya negatif melanggar dua aturan sekaligus: rentang per
-    # sel dan syarat minimal satu nilai positif. Keduanya dilaporkan.
-    matrix = load_performance()
-    matrix[:, 2] = -5.0
-
-    errors = validate_performance(matrix)
-
-    assert len(errors) == 6
-    assert "A1, C3 harus di antara 0 dan 100 (diterima -5)." in errors
-    assert "C3 harus memiliki minimal satu nilai positif." in errors
+    assert pesan_kesalahan == ["A1, C3 harus berupa angka hingga."]
 
 
-def test_validation_rejects_complex_values() -> None:
-    matrix = load_performance().astype(complex)
-    matrix[0, 0] = 1 + 2j
+def test_validasi_melaporkan_rentang_dan_penyebut_nol() -> None:
+    matriks = muat_kinerja()
+    matriks[:, 2] = -5.0
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert errors == [
+    assert len(pesan_kesalahan) == 6
+    assert "A1, C3 harus di antara 0 dan 100 (diterima -5)." in pesan_kesalahan
+    assert "C3 harus memiliki minimal satu nilai positif." in pesan_kesalahan
+
+
+def test_validasi_menolak_bilangan_kompleks() -> None:
+    matriks = muat_kinerja().astype(complex)
+    matriks[0, 0] = 1 + 2j
+
+    pesan_kesalahan = validasi_kinerja(matriks)
+
+    assert pesan_kesalahan == [
         "Matriks kinerja harus berisi angka nyata, bukan bilangan kompleks."
     ]
 
 
-def test_validation_reports_every_out_of_range_cell() -> None:
-    matrix = load_performance()
-    matrix[0, 3] = 9.0  # A1, C4
-    matrix[2, 5] = 0.5  # A3, C6
+def test_validasi_melaporkan_semua_sel_di_luar_rentang() -> None:
+    matriks = muat_kinerja()
+    matriks[0, 3] = 9.0
+    matriks[2, 5] = 0.5
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert len(errors) == 2
-    assert "A1, C4 harus di antara 1 dan 5 (diterima 9)." in errors
-    assert "A3, C6 harus di antara 1 dan 5 (diterima 0.5)." in errors
-
-
-def test_validation_rejects_zero_on_benefit_criterion_with_narrow_range() -> None:
-    # C7 adalah benefit, tetapi rentangnya 1-5. Batas mengikuti ID kriteria,
-    # bukan arah benefit/cost, sehingga nol harus tetap ditolak.
-    matrix = load_performance()
-    matrix[0, 6] = 0.0
-
-    errors = validate_performance(matrix)
-
-    assert errors == ["A1, C7 harus di antara 1 dan 5 (diterima 0)."]
+    assert len(pesan_kesalahan) == 2
+    assert "A1, C4 harus di antara 1 dan 5 (diterima 9)." in pesan_kesalahan
+    assert "A3, C6 harus di antara 1 dan 5 (diterima 0.5)." in pesan_kesalahan
 
 
-def test_validation_rejects_non_finite_cells() -> None:
-    matrix = load_performance()
-    matrix[2, 4] = np.nan
-    matrix[3, 1] = np.inf
+def test_validasi_menolak_nol_pada_kriteria_manfaat_rentang_1_5() -> None:
+    matriks = muat_kinerja()
+    matriks[0, 6] = 0.0
 
-    errors = validate_performance(matrix)
+    pesan_kesalahan = validasi_kinerja(matriks)
 
-    assert "A3, C5 harus berupa angka hingga." in errors
-    assert "A4, C2 harus berupa angka hingga." in errors
+    assert pesan_kesalahan == ["A1, C7 harus di antara 1 dan 5 (diterima 0)."]
 
 
-def test_validation_rejects_wrong_shape_and_non_numeric_input() -> None:
-    assert validate_performance(np.ones((4, 7))) == [
+def test_validasi_menolak_sel_nan_dan_tak_hingga() -> None:
+    matriks = muat_kinerja()
+    matriks[2, 4] = np.nan
+    matriks[3, 1] = np.inf
+
+    pesan_kesalahan = validasi_kinerja(matriks)
+
+    assert "A3, C5 harus berupa angka hingga." in pesan_kesalahan
+    assert "A4, C2 harus berupa angka hingga." in pesan_kesalahan
+
+
+def test_validasi_menolak_bentuk_salah_dan_masukan_bukan_angka() -> None:
+    assert validasi_kinerja(np.ones((4, 7))) == [
         "Matriks kinerja harus berukuran 5x7, diterima 4x7."
     ]
-    assert validate_performance(np.ones(5)) == [
+    assert validasi_kinerja(np.ones(5)) == [
         "Matriks kinerja harus berukuran 5x7."
     ]
 
-    with_strings = [["a"] * 7 for _ in range(5)]
-    assert validate_performance(with_strings) == [
+    dengan_teks = [["a"] * 7 for _ in range(5)]
+    assert validasi_kinerja(dengan_teks) == [
         "Matriks kinerja harus berukuran 5x7 dengan angka nyata pada setiap sel."
     ]
 
 
-def test_validation_accepts_plain_list_input() -> None:
-    assert validate_performance(load_performance().tolist()) == []
+def test_validasi_menerima_daftar_biasa() -> None:
+    assert validasi_kinerja(muat_kinerja().tolist()) == []
 
 
-def test_reset_performance_restores_paper_matrix() -> None:
-    matrix = reset_performance()
+def test_reset_kinerja_memulihkan_matriks_paper() -> None:
+    matriks = reset_kinerja()
 
-    assert np.array_equal(matrix, PAPER_PERFORMANCE)
-
-
-def test_reset_performance_returns_independent_copy() -> None:
-    first = reset_performance()
-    first[0, 0] = 999.0
-
-    second = reset_performance()
-
-    assert second[0, 0] == 68.5
-    assert np.array_equal(second, PAPER_PERFORMANCE)
+    assert np.array_equal(matriks, KINERJA_PAPER)
 
 
-def test_loader_accepts_utf8_with_bom(tmp_path: Path) -> None:
-    # Berkas hasil ekspor "CSV UTF-8" Excel membawa BOM. Tanpa penanganan,
-    # nama kolom pertama ikut membawa BOM dan kolom kunci tidak ditemukan.
-    bom_file = tmp_path / "performance.csv"
-    payload = DEFAULT_PERFORMANCE_CSV.read_bytes()
-    bom_file.write_bytes(b"\xef\xbb\xbf" + payload)
+def test_reset_kinerja_mengembalikan_salinan_terpisah() -> None:
+    pertama = reset_kinerja()
+    pertama[0, 0] = 999.0
 
-    assert np.array_equal(load_performance(bom_file), PAPER_PERFORMANCE)
+    kedua = reset_kinerja()
+
+    assert kedua[0, 0] == 68.5
+    assert np.array_equal(kedua, KINERJA_PAPER)
 
 
-def test_loader_reports_first_divergent_row(tmp_path: Path) -> None:
-    swapped = tmp_path / "performance.csv"
-    swapped.write_text(
+def test_pembaca_menerima_utf8_dengan_bom(tmp_path: Path) -> None:
+    berkas_bom = tmp_path / "performance.csv"
+    isi = CSV_KINERJA_BAWAAN.read_bytes()
+    berkas_bom.write_bytes(b"\xef\xbb\xbf" + isi)
+
+    assert np.array_equal(muat_kinerja(berkas_bom), KINERJA_PAPER)
+
+
+def test_pembaca_melaporkan_baris_pertama_yang_menyimpang(tmp_path: Path) -> None:
+    tertukar = tmp_path / "performance.csv"
+    tertukar.write_text(
         "alternative,C1,C2,C3,C4,C5,C6,C7\n"
         "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
         "A3,52.4,120.0,48.0,3.5,50.0,3.0,3.0\n"
@@ -440,12 +416,12 @@ def test_loader_reports_first_divergent_row(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="baris 3"):
-        load_performance(swapped)
+        muat_kinerja(tertukar)
 
 
-def test_loader_rejects_duplicate_alternative_id(tmp_path: Path) -> None:
-    duplicated = tmp_path / "performance.csv"
-    duplicated.write_text(
+def test_pembaca_menolak_id_alternatif_duplikat(tmp_path: Path) -> None:
+    id_duplikat = tmp_path / "performance.csv"
+    id_duplikat.write_text(
         "alternative,C1,C2,C3,C4,C5,C6,C7\n"
         "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
         "A1,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
@@ -456,14 +432,12 @@ def test_loader_rejects_duplicate_alternative_id(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="duplikat"):
-        load_performance(duplicated)
+        muat_kinerja(id_duplikat)
 
 
-def test_loader_rejects_wrong_final_alternative_id(tmp_path: Path) -> None:
-    # Baris terakhir juga harus diperiksa. Tanpa tes ini, menerima ID salah di
-    # posisi terakhir tidak menggagalkan suite.
-    wrong_last = tmp_path / "performance.csv"
-    wrong_last.write_text(
+def test_pembaca_menolak_id_alternatif_terakhir_yang_salah(tmp_path: Path) -> None:
+    baris_terakhir_salah = tmp_path / "performance.csv"
+    baris_terakhir_salah.write_text(
         "alternative,C1,C2,C3,C4,C5,C6,C7\n"
         "A1,68.5,185.0,52.0,3.2,65.0,2.0,4.0\n"
         "A2,78.0,210.0,88.0,1.8,45.0,3.0,4.0\n"
@@ -474,12 +448,12 @@ def test_loader_rejects_wrong_final_alternative_id(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="baris 6"):
-        load_performance(wrong_last)
+        muat_kinerja(baris_terakhir_salah)
 
 
-def test_loader_rejects_missing_performance_column(tmp_path: Path) -> None:
-    truncated = tmp_path / "performance.csv"
-    truncated.write_text(
+def test_pembaca_menolak_kolom_kinerja_yang_hilang(tmp_path: Path) -> None:
+    terpotong = tmp_path / "performance.csv"
+    terpotong.write_text(
         "alternative,C1,C2,C3,C4,C5,C7\n"
         "A1,68.5,185.0,52.0,3.2,65.0,4.0\n"
         "A2,78.0,210.0,88.0,1.8,45.0,4.0\n"
@@ -490,31 +464,29 @@ def test_loader_rejects_missing_performance_column(tmp_path: Path) -> None:
     )
 
     with pytest.raises(ValueError, match="C6"):
-        load_performance(truncated)
+        muat_kinerja(terpotong)
 
 
-def test_benefit_mask_rejects_unknown_direction() -> None:
-    # Salah ketik arah tidak boleh diam-diam dianggap cost; itu akan membalik
-    # arah kriteria dan menghasilkan peringkat salah tanpa pesan.
-    criteria = [
-        {"criterion": f"C{index}", "direction": "mx"} for index in range(1, 8)
+def test_penanda_manfaat_menolak_arah_tidak_dikenal() -> None:
+    kriteria = [
+        {"criterion": f"C{indeks}", "direction": "mx"} for indeks in range(1, 8)
     ]
 
     with pytest.raises(ValueError, match="benefit"):
-        benefit_mask_from_criteria(criteria)
+        buat_penanda_manfaat(kriteria)
 
 
-def test_benefit_mask_rejects_missing_direction_key() -> None:
-    criteria = [{"criterion": f"C{index}"} for index in range(1, 8)]
+def test_penanda_manfaat_menolak_kunci_arah_yang_hilang() -> None:
+    kriteria = [{"criterion": f"C{indeks}"} for indeks in range(1, 8)]
 
     with pytest.raises(ValueError, match="direction"):
-        benefit_mask_from_criteria(criteria)
+        buat_penanda_manfaat(kriteria)
 
 
-def test_validation_returns_message_for_overflow_integer() -> None:
-    huge = [[10**400] * 7 for _ in range(5)]
+def test_validasi_kembalikan_pesan_untuk_integer_overflow() -> None:
+    matriks_besar = [[10**400] * 7 for _ in range(5)]
 
-    errors = validate_performance(huge)
+    kesalahan = validasi_kinerja(matriks_besar)
 
-    assert len(errors) == 1
-    assert "5x7" in errors[0]
+    assert len(kesalahan) == 1
+    assert "5x7" in kesalahan[0]
