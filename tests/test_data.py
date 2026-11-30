@@ -481,3 +481,12 @@ def test_penanda_manfaat_menolak_kunci_arah_yang_hilang() -> None:
 
     with pytest.raises(ValueError, match="direction"):
         buat_penanda_manfaat(kriteria)
+
+
+def test_validasi_kembalikan_pesan_untuk_integer_overflow() -> None:
+    matriks_besar = [[10**400] * 7 for _ in range(5)]
+
+    kesalahan = validasi_kinerja(matriks_besar)
+
+    assert len(kesalahan) == 1
+    assert "5x7" in kesalahan[0]

@@ -180,7 +180,37 @@ def muat_data_acuan() -> tuple[
     np.ndarray,
     np.ndarray,
 ]:
-    alternatif = muat_alternatif()
+    label_paket = {
+        "A1": (
+            "Tempat antar-jemput",
+            "Menata tempat naik-turun penumpang, jalur kendaraan antar-jemput, dan parkir.",
+        ),
+        "A2": (
+            "Trotoar dan tempat menyeberang",
+            "Membuat trotoar yang nyambung, jalur landai, jalur pemandu, peneduh, "
+            "dan penyeberangan dengan lampu agar bisa dipakai lebih banyak orang.",
+        ),
+        "A3": (
+            "Atur lampu dan arus lalu lintas",
+            "Menyelaraskan lampu lalu lintas dan mengatur arah kendaraan "
+            "di titik tempat arus saling berpotongan.",
+        ),
+        "A4": (
+            "Angkutan kampus dan parkir bersama",
+            "Menghubungkan angkutan kampus dengan tempat parkir bersama "
+            "atau tempat pindah kendaraan.",
+        ),
+        "A5": (
+            "Gabungan empat paket (A1–A4)",
+            "Menjalankan A1–A4 secara bertahap: menata tempat antar-jemput, "
+            "memperbaiki trotoar dan tempat menyeberang, mengatur lalu lintas, "
+            "serta menghubungkan angkutan kampus dengan parkir bersama.",
+        ),
+    }
+    alternatif = []
+    for paket in muat_alternatif():
+        nama, deskripsi = label_paket[paket["alternative"]]
+        alternatif.append({**paket, "name": nama, "description": deskripsi})
     kriteria = muat_kriteria()
     penanda_manfaat = muat_penanda_manfaat()
     matriks_paper = muat_kinerja()

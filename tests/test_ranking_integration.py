@@ -1,32 +1,20 @@
 import csv
 from pathlib import Path
 
-import pandas as pd
-
 from prototype.ahp import hitung_ahp
+from prototype.data import muat_kinerja, muat_penanda_manfaat
 from prototype.ranking import skor_saw, skor_topsis, urutkan_skor
 from prototype.scenarios import bobot_aktif
 
 
 DIREKTORI_PROYEK = Path(__file__).resolve().parents[1]
-DIREKTORI_DATA = DIREKTORI_PROYEK / "data"
 CSV_PERINGKAT_ACUAN = DIREKTORI_PROYEK / "tests" / "fixtures" / "expected_rankings.csv"
 
 
 def muat_masukan_proyek():
-    kinerja = pd.read_csv(DIREKTORI_DATA / "performance.csv")
-    kriteria = pd.read_csv(DIREKTORI_DATA / "criteria.csv")
-
-    id_alternatif = [f"A{nomor}" for nomor in range(1, 6)]
-    id_kriteria = [f"C{nomor}" for nomor in range(1, 8)]
-
-    kinerja = kinerja.set_index("alternative").loc[id_alternatif]
-    kriteria = kriteria.set_index("criterion").loc[id_kriteria]
-
-    matriks = kinerja[id_kriteria].to_numpy(dtype=float)
-    penanda_manfaat = kriteria["direction"].eq("benefit").to_numpy(dtype=bool)
-
-    hasil_ahp = hitung_ahp(DIREKTORI_DATA / "ahp_pairwise.csv")
+    matriks = muat_kinerja()
+    penanda_manfaat = muat_penanda_manfaat()
+    hasil_ahp = hitung_ahp()
     return matriks, penanda_manfaat, hasil_ahp.bobot
 
 

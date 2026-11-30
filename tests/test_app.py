@@ -199,15 +199,21 @@ def alur_integrasi_lengkap() -> None:
     assert ("Total bobot aktif", "1.0000") in [(metrik.label, metrik.value) for metrik in dasbor.metric]
     assert ("Titik rekomendasi aktif", "12 / 12 simpul") in [(metrik.label, metrik.value) for metrik in dasbor.metric]
     assert any("Data asli paper" in pesan.value for pesan in dasbor.success)
-    assert any("A5" in pesan.value and "0.8665" in pesan.value for pesan in dasbor.info)
-    assert any("A5" in pesan.value and "0.9639" in pesan.value for pesan in dasbor.info)
+    label_a5 = "Gabungan empat paket (A1–A4)"
+    tabel_editor = dasbor.data_editor[0].value.set_index("Alternatif")
+    assert tabel_editor.loc["A5", "Paket"] == label_a5
+    assert any(label_a5 in pesan.value and "0.8665" in pesan.value for pesan in dasbor.info)
+    assert any(label_a5 in pesan.value and "0.9639" in pesan.value for pesan in dasbor.info)
     assert len(dasbor.get("vega_lite_chart")) == 1
     assert len(dasbor.get("deck_gl_json_chart")) == 1
     assert len(dasbor.dataframe) == 9
 
     dasbor.selectbox[0].set_value("S1").run()
     assert not dasbor.exception
-    assert any("A2" in pesan.value and "0.6138" in pesan.value for pesan in dasbor.info)
+    assert any(
+        "Trotoar dan tempat menyeberang" in pesan.value and "0.6138" in pesan.value
+        for pesan in dasbor.info
+    )
     assert ("Titik rekomendasi aktif", "8 / 12 simpul") in [(metrik.label, metrik.value) for metrik in dasbor.metric]
     assert ("Paket ditampilkan", "A2") in [(metrik.label, metrik.value) for metrik in dasbor.metric]
     assert len(dasbor.dataframe) == 9

@@ -156,3 +156,14 @@ def test_modul_tidak_mengimpor_streamlit() -> None:
             modul_diimpor.add(simpul.module.split(".")[0])
 
     assert "streamlit" not in modul_diimpor
+
+
+def test_muat_matriks_perbandingan_terima_utf8_bom(tmp_path: Path) -> None:
+    csv_bom = tmp_path / "ahp_pairwise_bom.csv"
+    csv_bom.write_text(
+        CSV_PERBANDINGAN_BAWAAN.read_text(encoding="utf-8"),
+        encoding="utf-8-sig",
+    )
+
+    matriks_dimuat = muat_matriks_perbandingan(csv_bom)
+    assert np.array_equal(matriks_dimuat, muat_matriks_perbandingan(CSV_PERBANDINGAN_BAWAAN))

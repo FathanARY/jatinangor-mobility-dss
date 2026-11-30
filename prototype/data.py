@@ -308,7 +308,7 @@ def validasi_kinerja(
 
     try:
         angka = np.array(matriks, dtype=float, copy=True)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return [pesan_ukuran]
 
     if angka.shape != bentuk_seharusnya:

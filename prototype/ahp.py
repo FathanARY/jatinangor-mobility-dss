@@ -121,7 +121,7 @@ def _validasi_matriks_perbandingan(
 
 def muat_matriks_perbandingan(jalur_csv: Path | str = CSV_PERBANDINGAN_BAWAAN) -> np.ndarray:
     jalur = Path(jalur_csv)
-    with jalur.open(encoding="utf-8", newline="") as berkas:
+    with jalur.open(encoding="utf-8-sig", newline="") as berkas:
         pembaca = csv.DictReader(berkas)
         judul_kolom = pembaca.fieldnames or []
         if "criterion" not in judul_kolom:
