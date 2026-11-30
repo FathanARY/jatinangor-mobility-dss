@@ -51,7 +51,7 @@ docs/               model-reference.md, work-plan.md, peta-kode-tim.md, demo-scr
 tools/              audit_paper_vs_repo.py (audit data/*.csv terhadap naskah paper)
 ```
 
-Status saat ini: seluruh modul inti (`data.py`, `ahp.py`, `scenarios.py`, `ranking.py`, `spatial.py`, `dashboard.py`, dan `app.py`) sudah terimplementasi dan terintegrasi di `main`, termasuk dukungan kriteria AHP dinamis (`C8–C15`) serta peta transit koridor Jatinangor (`pydeck`).
+Status saat ini: seluruh modul inti (`data.py`, `ahp.py`, `scenarios.py`, `ranking.py`, `spatial.py`, `dashboard.py`, dan `app.py`) sudah terimplementasi dan terintegrasi di `main`, termasuk dukungan kriteria AHP dinamis (`C8–C15`) serta peta transit koridor Jatinangor (`pydeck`). Seluruh file Python di `prototype/`, `tests/`, dan `tools/` memakai sintaks ringkas serta penamaan bahasa Indonesia tanpa komentar maupun docstring penjelasan.
 
 ## 4. Perintah, Dependensi, & Dokumentasi Setup
 
@@ -110,9 +110,13 @@ Aturan lintas-peran & deliverable wajib per modul baru di `prototype/`:
 ## 8. Konvensi Kode & Bahasa
 
 - **Bahasa UI:** Indonesia (konsisten dengan `app.py`; label skenario `S0 · Dasar`, `S1 · Biaya`, `S2 · Kelancaran arus`, `S3 · Pejalan kaki`). Dokumentasi teknis boleh Inggris atau Indonesia, ikuti file yang diedit.
-- Python 3, type hints pada fungsi publik, fungsi kecil dan murni, tanpa state global.
-- Perubahan kecil dan terfokus. Jangan refactor atau memformat ulang kode di luar tugas.
-- Nama modul baru di `prototype/` dengan huruf kecil dan underscore (mis. `data.py`, `ahp.py`, `ranking.py`), sesuaikan dengan peran Anda.
+- **Penamaan kode berbahasa Indonesia:** Gunakan bahasa Indonesia yang jelas untuk semua nama fungsi, variabel, parameter, kelas, dan konstanta di seluruh file Python (`prototype/`, `tests/`, `tools/`), mis. `muat_kinerja`, `validasi_kinerja`, `hitung_ahp`, `bobot_aktif`, `skor_topsis`, `skor_saw`, `urutkan_skor`, `HasilAHP`, `RingkasanDasbor`.
+  - **Pengecualian tetap (jangan diubah):** nama file modul yang sudah ada (`data.py`, `ahp.py`, `scenarios.py`, `ranking.py`, `spatial.py`, `dashboard.py`, `app.py`, `audit_paper_vs_repo.py`), nama kolom CSV (`alternative`, `criterion`, `direction`, dll.), kunci hasil peringkat (`score`, `rank`), kunci `st.session_state`/widget Streamlit, awalan tes `test_` untuk `pytest`, serta istilah baku metode/pustaka (`AHP`, `TOPSIS`, `SAW`, `CR`, `CI`, `RI`, `lambda_max`).
+- **Sintaks simpel dan mudah dijelaskan:** Tulis alur yang lurus, eksplisit, dan mudah dipresentasikan. Pecah logika panjang menjadi fungsi kecil dengan satu tanggung jawab jelas; hindari abstraksi berlebihan, comprehension berlapis yang rumit, atau trik syntax yang sulit dijelaskan.
+- **Tanpa komentar dan docstring di file `.py`:** Jangan menambahkan komentar penjelasan kode (`# ...`) maupun docstring di dalam `prototype/`, `tests/`, dan `tools/`. Biarkan nama fungsi dan variabel bahasa Indonesia menjelaskan alurnya, lalu catat kontrak atau penjelasan teknis di `docs/` (mis. `docs/model-reference.md`, `docs/peta-kode-tim.md`).
+- **Standar Python:** Python 3, type hints pada fungsi publik, fungsi kecil dan murni, tanpa state global.
+- **Lingkup edit:** Perubahan kecil dan terfokus. Jangan refactor atau memformat ulang kode di luar tugas.
+- **Nama modul baru:** Di `prototype/` gunakan huruf kecil dan underscore (`snake_case`) sesuai peran; untuk modul baru gunakan nama yang jelas dan ringkas.
 
 ## 9. Etika Data & Klaim
 
