@@ -1,15 +1,7 @@
-"""Logika tampilan dan adapter integrasi murni Python untuk dashboard DSS.
-
-Modul ini milik Peran 4 (Dashboard & integrasi). Seluruh fungsi bersifat murni
-tanpa mengimpor Streamlit maupun PyDeck dan tanpa state global mutabel.
-Perhitungan tetap berjalan pada presisi float penuh; pembulatan 4 desimal hanya
-dilakukan pada fungsi pemformatan tampilan.
-"""
-
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import importlib
 from pathlib import Path
 from types import ModuleType
@@ -18,54 +10,54 @@ from typing import Any, Mapping, Sequence
 import numpy as np
 
 from prototype.ahp import (
-    MAX_CRITERIA,
+    JUMLAH_MAKSIMUM_KRITERIA,
     RI_7,
-    build_extended_pairwise_matrix,
-    calculate_ahp,
-    calculate_ahp_dynamic,
-    get_random_index,
-    load_pairwise_matrix,
+    perluas_matriks_perbandingan,
+    hitung_ahp,
+    hitung_ahp_dinamis,
+    ambil_indeks_acak,
+    muat_matriks_perbandingan,
 )
 from prototype.data import (
-    ALTERNATIVE_IDS,
-    CRITERIA_IDS,
-    CUSTOM_RULE_DEFAULTS,
-    CUSTOM_RULE_LABELS,
-    benefit_mask_from_criteria,
-    load_alternatives,
-    load_benefit_mask,
-    load_criteria,
-    load_performance,
-    reset_performance,
-    rule_spec_for_kind,
-    validate_custom_criterion_definition,
-    validate_performance,
+    ID_ALTERNATIF,
+    ID_KRITERIA,
+    NILAI_BAWAAN_ATURAN_KUSTOM,
+    LABEL_ATURAN_KUSTOM,
+    buat_penanda_manfaat,
+    muat_alternatif,
+    muat_penanda_manfaat,
+    muat_kriteria,
+    muat_kinerja,
+    reset_kinerja,
+    ambil_spesifikasi_aturan,
+    validasi_definisi_kriteria_kustom,
+    validasi_kinerja,
 )
 from prototype.spatial import (
-    SpatialRecommendation,
-    build_spatial_recommendation,
-    load_corridor_nodes,
-    load_corridor_transfers,
+    RekomendasiSpasial,
+    buat_rekomendasi_spasial,
+    muat_simpul_koridor,
+    muat_alur_koridor,
 )
 
-FALLBACK_SCENARIO_IDS: tuple[str, ...] = ("S0", "S1", "S2", "S3")
-FALLBACK_SCENARIO_LABELS: dict[str, str] = {
+ID_SKENARIO_CADANGAN: tuple[str, ...] = ("S0", "S1", "S2", "S3")
+LABEL_SKENARIO_CADANGAN: dict[str, str] = {
     "S0": "S0 · Dasar",
     "S1": "S1 · Biaya",
     "S2": "S2 · Kelancaran arus",
     "S3": "S3 · Pejalan kaki",
 }
-SCENARIO_FOCUS_NOTES: dict[str, str] = {
+CATATAN_FOKUS_SKENARIO: dict[str, str] = {
     "S0": "Semua 7 bobot kriteria mengikuti hasil dasar AHP.",
     "S1": "Menekankan bobot biaya C6 = 0.2500 dan C7 = 0.0500 (sisa C1–C5 diskalakan ke 0.7000).",
     "S2": "Menekankan kelancaran arus C1 = 0.4000 (sisa 6 kriteria diskalakan ke 0.6000).",
     "S3": "Menekankan pejalan kaki C3 = 0.3000 dan C4 = 0.3000 (sisa 5 kriteria diskalakan ke 0.4000).",
 }
-DEFAULT_FIXTURE_CSV: Path = (
+CSV_ACUAN_PERINGKAT: Path = (
     Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "expected_rankings.csv"
 )
 
-CRITERION_RULE_LABELS: dict[str, str] = {
+LABEL_ATURAN_KRITERIA: dict[str, str] = {
     "C1": "> 0",
     "C2": "> 0",
     "C3": "0–100 (minimal satu > 0)",
@@ -75,7 +67,7 @@ CRITERION_RULE_LABELS: dict[str, str] = {
     "C7": "1–5 (boleh pecahan)",
 }
 
-SAATY_SCALE_OPTIONS: tuple[tuple[str, float], ...] = (
+PILIHAN_SKALA_SAATY: tuple[tuple[str, float], ...] = (
     ("1/9 · Mutlak lebih rendah", 1.0 / 9.0),
     ("1/7 · Sangat lebih rendah", 1.0 / 7.0),
     ("1/5 · Lebih rendah", 1.0 / 5.0),
@@ -88,996 +80,914 @@ SAATY_SCALE_OPTIONS: tuple[tuple[str, float], ...] = (
     ("7 · Sangat lebih penting", 7.0),
     ("9 · Mutlak lebih penting", 9.0),
 )
-SAATY_SCALE_LABELS: tuple[str, ...] = tuple(label for label, _ in SAATY_SCALE_OPTIONS)
-SAATY_LABEL_TO_VALUE: dict[str, float] = {label: val for label, val in SAATY_SCALE_OPTIONS}
+LABEL_SKALA_SAATY: tuple[str, ...] = tuple(label for label, _ in PILIHAN_SKALA_SAATY)
+NILAI_PER_LABEL_SAATY: dict[str, float] = {label: angka for label, angka in PILIHAN_SKALA_SAATY}
 
 
-def saaty_value_to_label(value: float) -> str:
-    """Cari label skala Saaty terdekat untuk nilai numerik perbandingan AHP."""
-    best_label = "1 · Sama penting"
-    best_diff = float("inf")
-    for label, candidate in SAATY_SCALE_OPTIONS:
-        diff = abs(float(value) - candidate)
-        if diff < best_diff:
-            best_diff = diff
-            best_label = label
-    return best_label
+def cari_label_saaty(nilai: float) -> str:
+    angka = float(nilai)
+    label_terdekat = "1 · Sama penting"
+    selisih_terkecil = float("inf")
+    for label, calon_nilai in PILIHAN_SKALA_SAATY:
+        selisih = abs(angka - calon_nilai)
+        if selisih < selisih_terkecil:
+            selisih_terkecil = selisih
+            label_terdekat = label
+    return label_terdekat
 
 
 @dataclass(frozen=True)
-class CustomCriterionSpec:
-    """Definisi immutable satu kriteria tambahan (C8–C15) beserta perbandingan AHP-nya."""
+class KriteriaTambahan:
+    id_kriteria: str
+    nama: str
+    satuan: str
+    arah: str
+    jenis_aturan: str
+    nilai_awal: tuple[float, ...]
+    rasio_terhadap_kriteria_sebelumnya: dict[str, float]
 
-    criterion: str
-    name: str
-    unit: str
-    direction: str
-    rule_kind: str
-    initial_values: tuple[float, ...]
-    pairwise_vs_prior: dict[str, float]
-
-    def to_criterion_dict(self) -> dict[str, str]:
+    def ke_kamus_kriteria(self) -> dict[str, str]:
         return {
-            "criterion": self.criterion,
-            "name": self.name,
-            "unit": self.unit,
-            "direction": self.direction,
-            "rule_kind": self.rule_kind,
+            "criterion": self.id_kriteria,
+            "name": self.nama,
+            "unit": self.satuan,
+            "direction": self.arah,
+            "rule_kind": self.jenis_aturan,
         }
 
 
 @dataclass(frozen=True)
-class ActiveCriteriaContext:
-    """Gabungan kriteria baku (C1–C7) dan kriteria tambahan (C8+) yang siap dihitung."""
-
-    criteria: list[dict[str, str]]
-    criteria_ids: tuple[str, ...]
-    benefit_mask: np.ndarray
-    default_matrix: np.ndarray
-    pairwise_matrix: np.ndarray
-    custom_rules: dict[str, tuple[str, float | None, float | None]]
-    custom_rule_labels: dict[str, str]
-    require_positive_columns: tuple[str, ...]
-    custom_count: int
+class KriteriaAktif:
+    kriteria: list[dict[str, str]]
+    id_kriteria: tuple[str, ...]
+    penanda_manfaat: np.ndarray
+    matriks_bawaan: np.ndarray
+    matriks_perbandingan: np.ndarray
+    aturan_tambahan: dict[str, tuple[str, float | None, float | None]]
+    label_aturan_tambahan: dict[str, str]
+    kolom_wajib_positif: tuple[str, ...]
+    jumlah_tambahan: int
 
 
 @dataclass(frozen=True)
-class MethodRanking:
-    """Skor dan peringkat untuk satu metode perankingan (TOPSIS atau SAW)."""
-
-    method: str
-    scores: np.ndarray
-    ranks: np.ndarray
-    top_ids: tuple[str, ...]
+class HasilPeringkat:
+    metode: str
+    skor: np.ndarray
+    peringkat: np.ndarray
+    id_pemenang: tuple[str, ...]
 
     @property
-    def is_top_tie(self) -> bool:
-        """Bernilai True jika terdapat lebih dari satu alternatif di peringkat 1."""
-        return len(self.top_ids) > 1
+    def pemenang_seri(self) -> bool:
+        return len(self.id_pemenang) > 1
 
 
 @dataclass(frozen=True)
-class DashboardSnapshot:
-    """Ringkasan lengkap state perhitungan, validasi, dan rekomendasi spasial dashboard."""
-
-    scenario_ids: tuple[str, ...]
-    scenario_labels: dict[str, str]
-    scenario_id: str
-    baseline_weights: np.ndarray
-    baseline_cr: float
-    active_weights: np.ndarray
-    scenarios_available: bool
-    weights_is_stub: bool
-    ranking_is_stub: bool
-    is_modified: bool
-    validation_errors: list[str]
-    topsis: MethodRanking | None
-    saw: MethodRanking | None
-    s0_topsis: MethodRanking | None
-    criteria_ids: tuple[str, ...] = CRITERIA_IDS
-    custom_criteria_count: int = 0
-    ahp_ri: float = RI_7
-    ahp_pairwise: np.ndarray | None = None
-    cr_inconsistent: bool = False
-    spatial: SpatialRecommendation | None = None
+class RingkasanDasbor:
+    id_daftar_skenario: tuple[str, ...]
+    label_skenario: dict[str, str]
+    id_skenario: str
+    bobot_dasar: np.ndarray
+    cr_dasar: float
+    bobot_aktif: np.ndarray
+    skenario_tersedia: bool
+    bobot_cadangan: bool
+    peringkat_cadangan: bool
+    matriks_diubah: bool
+    kesalahan_validasi: list[str]
+    topsis: HasilPeringkat | None
+    saw: HasilPeringkat | None
+    topsis_s0: HasilPeringkat | None
+    id_kriteria: tuple[str, ...] = ID_KRITERIA
+    jumlah_kriteria_tambahan: int = 0
+    ri_ahp: float = RI_7
+    perbandingan_ahp: np.ndarray | None = None
+    cr_tidak_konsisten: bool = False
+    peta: RekomendasiSpasial | None = None
 
 
-def _try_import(module_name: str) -> ModuleType | None:
-    """Muat modul opsional tanpa gagal bila belum tersedia di repositori."""
+def _coba_impor(nama_modul: str) -> ModuleType | None:
     try:
-        return importlib.import_module(module_name)
-    except ModuleNotFoundError as exc:
-        if exc.name == module_name:
+        return importlib.import_module(nama_modul)
+    except ModuleNotFoundError as kesalahan:
+        if kesalahan.name == nama_modul:
             return None
         raise
 
 
-def load_reference_data() -> tuple[
+def muat_data_acuan() -> tuple[
     list[dict[str, str]],
     list[dict[str, str]],
     np.ndarray,
     np.ndarray,
 ]:
-    """Muat daftar alternatif, kamus kriteria, mask arah, dan matriks paper."""
-    alternatives = load_alternatives()
-    criteria = load_criteria()
-    benefit_mask = load_benefit_mask()
-    paper_matrix = load_performance()
-    return alternatives, criteria, benefit_mask, paper_matrix
+    alternatif = muat_alternatif()
+    kriteria = muat_kriteria()
+    penanda_manfaat = muat_penanda_manfaat()
+    matriks_paper = muat_kinerja()
+    return alternatif, kriteria, penanda_manfaat, matriks_paper
 
 
-def load_spatial_reference_data() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    """Muat titik simpul dan alur perpindahan konseptual koridor Jatinangor."""
-    nodes = load_corridor_nodes()
-    transfers = load_corridor_transfers(
-        valid_node_ids=[str(node["node_id"]) for node in nodes]
+def muat_data_acuan_peta() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    daftar_simpul = muat_simpul_koridor()
+    alur = muat_alur_koridor(
+        id_simpul_valid=[str(simpul["node_id"]) for simpul in daftar_simpul]
     )
-    return nodes, transfers
+    return daftar_simpul, alur
 
 
-def build_custom_criterion_spec(
+def buat_kriteria_tambahan(
     *,
-    criterion_id: str,
-    name: str,
-    unit: str,
-    direction: str,
-    rule_kind: str,
-    initial_values: Sequence[float],
-    pairwise_vs_prior: Mapping[str, float],
-    prior_criteria_ids: Sequence[str],
-) -> tuple[CustomCriterionSpec | None, list[str]]:
-    """Validasi dan bangun ``CustomCriterionSpec`` baru untuk ditambahkan ke sesi."""
-    errors = validate_custom_criterion_definition(
-        name=name,
-        unit=unit,
-        direction=direction,
-        rule_kind=rule_kind,
+    id_kriteria: str,
+    nama: str,
+    satuan: str,
+    arah: str,
+    jenis_aturan: str,
+    nilai_awal: Sequence[float],
+    rasio_terhadap_kriteria_sebelumnya: Mapping[str, float],
+    id_kriteria_sebelumnya: Sequence[str],
+) -> tuple[KriteriaTambahan | None, list[str]]:
+    kesalahan = validasi_definisi_kriteria_kustom(
+        nama=nama,
+        satuan=satuan,
+        arah=arah,
+        jenis_aturan=jenis_aturan,
     )
 
-    cid = str(criterion_id).strip()
-    if not cid or cid in CRITERIA_IDS or cid in prior_criteria_ids:
-        errors.append(f"ID kriteria '{cid}' tidak valid atau sudah digunakan.")
-    if len(prior_criteria_ids) + 1 > MAX_CRITERIA:
-        errors.append(
-            f"Jumlah maksimum kriteria aktif adalah {MAX_CRITERIA} (C1–C{MAX_CRITERIA})."
+    id_baru = str(id_kriteria).strip()
+    if not id_baru or id_baru in ID_KRITERIA or id_baru in id_kriteria_sebelumnya:
+        kesalahan.append(f"ID kriteria '{id_baru}' tidak valid atau sudah digunakan.")
+    if len(id_kriteria_sebelumnya) + 1 > JUMLAH_MAKSIMUM_KRITERIA:
+        kesalahan.append(
+            f"Jumlah maksimum kriteria aktif adalah {JUMLAH_MAKSIMUM_KRITERIA} (C1–C{JUMLAH_MAKSIMUM_KRITERIA})."
         )
 
-    values_tuple: tuple[float, ...] = ()
-    if len(initial_values) != len(ALTERNATIVE_IDS):
-        errors.append(
-            f"Nilai awal kriteria harus berisi {len(ALTERNATIVE_IDS)} angka (A1–A5)."
+    nilai_berurutan: tuple[float, ...] = ()
+    if len(nilai_awal) != len(ID_ALTERNATIF):
+        kesalahan.append(
+            f"Nilai awal kriteria harus berisi {len(ID_ALTERNATIF)} angka (A1–A5)."
         )
     else:
-        parsed_vals: list[float] = []
-        for alt_id, raw_val in zip(ALTERNATIVE_IDS, initial_values):
+        angka_valid: list[float] = []
+        for id_paket, nilai_mentah in zip(ID_ALTERNATIF, nilai_awal):
             try:
-                val = float(raw_val)
+                angka = float(nilai_mentah)
             except (TypeError, ValueError):
-                errors.append(f"{alt_id}, {cid} harus berupa angka hingga.")
+                kesalahan.append(f"{id_paket}, {id_baru} harus berupa angka hingga.")
                 continue
-            if not np.isfinite(val):
-                errors.append(f"{alt_id}, {cid} harus berupa angka hingga.")
+            if not np.isfinite(angka):
+                kesalahan.append(f"{id_paket}, {id_baru} harus berupa angka hingga.")
                 continue
-            parsed_vals.append(val)
-        if len(parsed_vals) == len(ALTERNATIVE_IDS) and not errors:
-            rule_spec = rule_spec_for_kind(rule_kind)
-            require_pos = (cid,) if rule_kind == "range_0_100" else ()
-            col_errors = validate_performance(
-                np.array(parsed_vals, dtype=float).reshape(len(ALTERNATIVE_IDS), 1),
-                alternative_ids=ALTERNATIVE_IDS,
-                criteria_ids=(cid,),
-                custom_rules={cid: rule_spec},
-                require_positive_columns=require_pos,
+            angka_valid.append(angka)
+        if not kesalahan:
+            spesifikasi_aturan = ambil_spesifikasi_aturan(jenis_aturan)
+            wajib_positif = (id_baru,) if jenis_aturan == "range_0_100" else ()
+            kesalahan.extend(
+                validasi_kinerja(
+                    np.array(angka_valid, dtype=float).reshape(-1, 1),
+                    id_kriteria=(id_baru,),
+                    aturan_kustom={id_baru: spesifikasi_aturan},
+                    kolom_wajib_positif=wajib_positif,
+                )
             )
-            errors.extend(col_errors)
-            values_tuple = tuple(parsed_vals)
+            nilai_berurutan = tuple(angka_valid)
 
-    cleaned_pairwise: dict[str, float] = {}
-    for prior_id in prior_criteria_ids:
-        raw_ratio = pairwise_vs_prior.get(prior_id, 1.0)
+    rasio_tersaring: dict[str, float] = {}
+    for id_sebelumnya in id_kriteria_sebelumnya:
+        rasio_mentah = rasio_terhadap_kriteria_sebelumnya.get(id_sebelumnya, 1.0)
         try:
-            ratio = float(raw_ratio)
+            rasio = float(rasio_mentah)
         except (TypeError, ValueError):
-            errors.append(
-                f"Perbandingan AHP {cid} terhadap {prior_id} harus berupa bilangan positif."
+            kesalahan.append(
+                f"Perbandingan AHP {id_baru} terhadap {id_sebelumnya} harus berupa bilangan positif."
             )
             continue
-        if not np.isfinite(ratio) or ratio <= 0.0:
-            errors.append(
-                f"Perbandingan AHP {cid} terhadap {prior_id} harus lebih besar dari 0."
+        if not np.isfinite(rasio) or rasio <= 0.0:
+            kesalahan.append(
+                f"Perbandingan AHP {id_baru} terhadap {id_sebelumnya} harus lebih besar dari 0."
             )
             continue
-        cleaned_pairwise[prior_id] = ratio
+        rasio_tersaring[id_sebelumnya] = rasio
 
-    if errors:
-        return None, errors
+    if kesalahan:
+        return None, kesalahan
 
-    spec = CustomCriterionSpec(
-        criterion=cid,
-        name=str(name).strip(),
-        unit=str(unit).strip(),
-        direction=str(direction).strip().lower(),
-        rule_kind=rule_kind,
-        initial_values=values_tuple,
-        pairwise_vs_prior=cleaned_pairwise,
+    spesifikasi = KriteriaTambahan(
+        id_kriteria=id_baru,
+        nama=str(nama).strip(),
+        satuan=str(satuan).strip(),
+        arah=str(arah).strip().lower(),
+        jenis_aturan=jenis_aturan,
+        nilai_awal=nilai_berurutan,
+        rasio_terhadap_kriteria_sebelumnya=rasio_tersaring,
     )
-    return spec, []
+    return spesifikasi, []
 
 
-def update_custom_criterion_pairwise(
-    custom_criteria: Sequence[CustomCriterionSpec],
-    target_criterion_id: str,
-    updated_pairwise: Mapping[str, float],
-) -> list[CustomCriterionSpec]:
-    """Perbarui rasio perbandingan AHP satu kriteria kustom tanpa mutasi in-place."""
-    updated_list: list[CustomCriterionSpec] = []
-    for spec in custom_criteria:
-        if spec.criterion != target_criterion_id:
-            updated_list.append(spec)
+def perbarui_perbandingan_kriteria_tambahan(
+    kriteria_tambahan: Sequence[KriteriaTambahan],
+    id_kriteria_tujuan: str,
+    rasio_baru: Mapping[str, float],
+) -> list[KriteriaTambahan]:
+    daftar_baru: list[KriteriaTambahan] = []
+    for spesifikasi in kriteria_tambahan:
+        if spesifikasi.id_kriteria != id_kriteria_tujuan:
+            daftar_baru.append(spesifikasi)
             continue
-        merged = dict(spec.pairwise_vs_prior)
-        for prior_id, raw_ratio in updated_pairwise.items():
-            ratio = float(raw_ratio)
-            if not np.isfinite(ratio) or ratio <= 0.0:
+        gabungan = dict(spesifikasi.rasio_terhadap_kriteria_sebelumnya)
+        for id_sebelumnya, rasio_mentah in rasio_baru.items():
+            rasio = float(rasio_mentah)
+            if not np.isfinite(rasio) or rasio <= 0.0:
                 raise ValueError(
-                    f"Rasio perbandingan AHP {target_criterion_id} terhadap {prior_id} "
+                    f"Rasio perbandingan AHP {id_kriteria_tujuan} terhadap {id_sebelumnya} "
                     "harus positif hingga."
                 )
-            merged[prior_id] = ratio
-        updated_list.append(
-            CustomCriterionSpec(
-                criterion=spec.criterion,
-                name=spec.name,
-                unit=spec.unit,
-                direction=spec.direction,
-                rule_kind=spec.rule_kind,
-                initial_values=spec.initial_values,
-                pairwise_vs_prior=merged,
-            )
-        )
-    return updated_list
+            gabungan[id_sebelumnya] = rasio
+        daftar_baru.append(replace(spesifikasi, rasio_terhadap_kriteria_sebelumnya=gabungan))
+    return daftar_baru
 
 
-def remove_custom_criterion(
-    custom_criteria: Sequence[CustomCriterionSpec],
-    target_criterion_id: str,
-) -> list[CustomCriterionSpec]:
-    """Hapus satu kriteria kustom dan bersihkan referensinya dari kriteria sesudahnya."""
-    remaining: list[CustomCriterionSpec] = []
-    for spec in custom_criteria:
-        if spec.criterion == target_criterion_id:
+def hapus_kriteria_tambahan(
+    kriteria_tambahan: Sequence[KriteriaTambahan],
+    id_kriteria_tujuan: str,
+) -> list[KriteriaTambahan]:
+    daftar_sisa: list[KriteriaTambahan] = []
+    for spesifikasi in kriteria_tambahan:
+        if spesifikasi.id_kriteria == id_kriteria_tujuan:
             continue
-        cleaned_pairwise = {
-            prior_id: ratio
-            for prior_id, ratio in spec.pairwise_vs_prior.items()
-            if prior_id != target_criterion_id
+        rasio_tersaring = {
+            id_sebelumnya: rasio
+            for id_sebelumnya, rasio in spesifikasi.rasio_terhadap_kriteria_sebelumnya.items()
+            if id_sebelumnya != id_kriteria_tujuan
         }
-        remaining.append(
-            CustomCriterionSpec(
-                criterion=spec.criterion,
-                name=spec.name,
-                unit=spec.unit,
-                direction=spec.direction,
-                rule_kind=spec.rule_kind,
-                initial_values=spec.initial_values,
-                pairwise_vs_prior=cleaned_pairwise,
-            )
+        daftar_sisa.append(
+            replace(spesifikasi, rasio_terhadap_kriteria_sebelumnya=rasio_tersaring)
         )
-    return remaining
+    return daftar_sisa
 
 
-def build_active_criteria_context(
-    base_criteria: Sequence[Mapping[str, str]],
-    paper_matrix: np.ndarray,
-    custom_criteria: Sequence[CustomCriterionSpec] = (),
+def susun_kriteria_aktif(
+    kriteria_dasar: Sequence[Mapping[str, str]],
+    matriks_paper: np.ndarray,
+    kriteria_tambahan: Sequence[KriteriaTambahan] = (),
     *,
-    base_pairwise: np.ndarray | None = None,
-) -> ActiveCriteriaContext:
-    """Satukan 7 kriteria baku dengan kriteria tambahan menjadi konteks perhitungan utuh."""
-    pairwise_7 = (
-        load_pairwise_matrix()
-        if base_pairwise is None
-        else np.array(base_pairwise, dtype=float, copy=True)
-    )
-    criteria_list = [dict(item) for item in base_criteria]
-
-    if not custom_criteria:
-        benefit_mask = benefit_mask_from_criteria(criteria_list)
-        return ActiveCriteriaContext(
-            criteria=criteria_list,
-            criteria_ids=CRITERIA_IDS,
-            benefit_mask=benefit_mask,
-            default_matrix=np.array(paper_matrix, dtype=float, copy=True),
-            pairwise_matrix=pairwise_7,
-            custom_rules={},
-            custom_rule_labels={},
-            require_positive_columns=(),
-            custom_count=0,
-        )
-
-    custom_rules: dict[str, tuple[str, float | None, float | None]] = {}
-    custom_rule_labels: dict[str, str] = {}
-    require_pos: list[str] = []
-    comparisons: list[list[float]] = []
-    extra_columns: list[np.ndarray] = []
-
-    running_ids: list[str] = list(CRITERIA_IDS)
-    for spec in custom_criteria:
-        criteria_list.append(spec.to_criterion_dict())
-        custom_rules[spec.criterion] = rule_spec_for_kind(spec.rule_kind)
-        custom_rule_labels[spec.criterion] = CUSTOM_RULE_LABELS[spec.rule_kind]
-        if spec.rule_kind == "range_0_100":
-            require_pos.append(spec.criterion)
-        row_ratios = [
-            float(spec.pairwise_vs_prior.get(prior_id, 1.0)) for prior_id in running_ids
-        ]
-        comparisons.append(row_ratios)
-        extra_columns.append(np.array(spec.initial_values, dtype=float).reshape(-1, 1))
-        running_ids.append(spec.criterion)
-
-    extended_pairwise = build_extended_pairwise_matrix(pairwise_7, comparisons)
-    extended_matrix = np.hstack([np.array(paper_matrix, dtype=float, copy=True), *extra_columns])
-    benefit_mask = benefit_mask_from_criteria(criteria_list, allow_dynamic=True)
-
-    return ActiveCriteriaContext(
-        criteria=criteria_list,
-        criteria_ids=tuple(running_ids),
-        benefit_mask=benefit_mask,
-        default_matrix=extended_matrix,
-        pairwise_matrix=extended_pairwise,
-        custom_rules=custom_rules,
-        custom_rule_labels=custom_rule_labels,
-        require_positive_columns=tuple(require_pos),
-        custom_count=len(custom_criteria),
-    )
-
-
-def build_editor_rows(
-    matrix: np.ndarray,
-    alternatives: Sequence[Mapping[str, str]],
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-) -> list[dict[str, Any]]:
-    """Bangun daftar baris untuk ``st.data_editor`` sesuai urutan A1–A5 dan C1–Cn."""
-    values = np.asarray(matrix, dtype=float)
-    rows: list[dict[str, Any]] = []
-    for row_idx, alt in enumerate(alternatives):
-        row: dict[str, Any] = {
-            "Alternatif": alt["alternative"],
-            "Paket": alt["name"],
-        }
-        for col_idx, criterion_id in enumerate(criteria_ids):
-            row[criterion_id] = float(values[row_idx, col_idx])
-        rows.append(row)
-    return rows
-
-
-def extract_matrix_from_rows(
-    rows: Sequence[Mapping[str, Any]],
-    *,
-    alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-) -> np.ndarray:
-    """Konversi baris hasil ``st.data_editor`` kembali menjadi array ``(5, n)`` float.
-
-    Sel kosong (``None`` atau string kosong) dan nilai non-numerik dikonversi ke
-    ``np.nan`` agar :func:`prototype.data.validate_performance` dapat melaporkan
-    sel yang bermasalah secara spesifik.
-    """
-    rows_by_id: dict[str, Mapping[str, Any]] = {}
-    ordered_rows: list[Mapping[str, Any]] = []
-    for row in rows:
-        ordered_rows.append(row)
-        alt_id = str(row.get("Alternatif", "")).strip()
-        if alt_id:
-            rows_by_id[alt_id] = row
-
-    matrix = np.empty((len(alternative_ids), len(criteria_ids)), dtype=float)
-    use_lookup = len(rows_by_id) == len(alternative_ids) and all(
-        alt_id in rows_by_id for alt_id in alternative_ids
-    )
-
-    for row_idx, alt_id in enumerate(alternative_ids):
-        if use_lookup:
-            row = rows_by_id[alt_id]
-        elif row_idx < len(ordered_rows):
-            row = ordered_rows[row_idx]
-        else:
-            matrix[row_idx, :] = np.nan
-            continue
-
-        for col_idx, criterion_id in enumerate(criteria_ids):
-            raw = row.get(criterion_id)
-            if raw is None or isinstance(raw, bool):
-                matrix[row_idx, col_idx] = np.nan
-                continue
-            if isinstance(raw, str) and raw.strip() == "":
-                matrix[row_idx, col_idx] = np.nan
-                continue
-            try:
-                matrix[row_idx, col_idx] = float(raw)
-            except (TypeError, ValueError):
-                matrix[row_idx, col_idx] = np.nan
-    return matrix
-
-
-def is_matrix_modified(
-    matrix: np.ndarray,
-    baseline_matrix: np.ndarray | None = None,
-) -> bool:
-    """Kembalikan ``True`` jika matriks saat ini berbeda dari data asli paper."""
-    reference = reset_performance() if baseline_matrix is None else baseline_matrix
-    current = np.asarray(matrix, dtype=float)
-    if current.shape != reference.shape:
-        return True
-    if not np.all(np.isfinite(current)):
-        return True
-    return not bool(np.array_equal(current, reference))
-
-
-def resolve_scenarios(
-    scenarios_module: ModuleType | None = None,
-) -> tuple[tuple[str, ...], dict[str, str], bool]:
-    """Ambil ID dan label skenario dari ``prototype.scenarios`` atau fallback UI."""
-    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
-    if mod is None:
-        return FALLBACK_SCENARIO_IDS, dict(FALLBACK_SCENARIO_LABELS), False
-
-    raw_ids = getattr(mod, "SCENARIO_IDS", FALLBACK_SCENARIO_IDS)
-    raw_labels = getattr(mod, "SCENARIO_LABELS", FALLBACK_SCENARIO_LABELS)
-    scenario_ids = tuple(str(sid) for sid in raw_ids)
-    scenario_labels = {sid: str(raw_labels.get(sid, sid)) for sid in scenario_ids}
-    return scenario_ids, scenario_labels, True
-
-
-def resolve_scenario_note(
-    scenario_id: str,
-    scenarios_module: ModuleType | None = None,
-    *,
-    criteria_ids: Sequence[str] | None = None,
-) -> str:
-    """Ambil catatan fokus kriteria skenario dari ``prototype.scenarios`` atau fallback UI."""
-    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
-    if mod is not None and hasattr(mod, "scenario_note"):
-        if criteria_ids is not None and tuple(criteria_ids) != CRITERIA_IDS:
-            try:
-                return str(mod.scenario_note(scenario_id, criteria_ids=criteria_ids))
-            except TypeError:
-                pass
-        return str(mod.scenario_note(scenario_id))
-    return SCENARIO_FOCUS_NOTES.get(scenario_id, "")
-
-
-def _coerce_weights_vector(
-    raw_weights: Any,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-) -> np.ndarray:
-    """Normalkan vektor atau dict bobot menjadi ``np.ndarray`` float shape ``(n,)``."""
-    if isinstance(raw_weights, Mapping):
-        return np.array([float(raw_weights[cid]) for cid in criteria_ids], dtype=float)
-    return np.asarray(raw_weights, dtype=float)
-
-
-def resolve_weights(
-    scenario_id: str,
-    baseline_weights: np.ndarray,
-    scenarios_module: ModuleType | None = None,
-    *,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-) -> tuple[np.ndarray, np.ndarray, bool, bool]:
-    """Kembalikan ``(bobot_s0, bobot_aktif, scenarios_tersedia, memakai_stub)``."""
-    mod = scenarios_module if scenarios_module is not None else _try_import("prototype.scenarios")
-    base_arr = np.array(baseline_weights, dtype=float, copy=True)
-    ids = tuple(criteria_ids)
-    is_extended = ids != CRITERIA_IDS
-
-    if mod is not None and hasattr(mod, "active_weights"):
-        if is_extended:
-            s0_w = _coerce_weights_vector(
-                mod.active_weights("S0", base_arr, criteria_ids=ids), ids
-            )
-            active_w = _coerce_weights_vector(
-                mod.active_weights(scenario_id, base_arr, criteria_ids=ids), ids
-            )
-        else:
-            s0_w = _coerce_weights_vector(mod.active_weights("S0", base_arr), ids)
-            active_w = _coerce_weights_vector(mod.active_weights(scenario_id, base_arr), ids)
-        return s0_w, active_w, True, False
-
-    # Stub resmi per docs/work-plan.md O4-3: pakai bobot S0 dari ahp.py.
-    return base_arr, base_arr.copy(), False, scenario_id != "S0"
-
-
-def load_fixture_rankings(
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
-) -> dict[tuple[str, str], MethodRanking]:
-    """Muat skor dan peringkat acuan dari fixture CSV sebagai data stub sementara."""
-    grouped: dict[tuple[str, str], dict[str, tuple[float, int]]] = {}
-    path = Path(fixture_path)
-    with path.open(encoding="utf-8", newline="") as handle:
-        for row in csv.DictReader(handle):
-            key = (row["method"].strip().upper(), row["scenario"].strip())
-            grouped.setdefault(key, {})[row["alternative"].strip()] = (
-                float(row["score"]),
-                int(row["rank"]),
-            )
-
-    results: dict[tuple[str, str], MethodRanking] = {}
-    for (method, scenario_id), by_alt in grouped.items():
-        scores = np.array([by_alt[aid][0] for aid in ALTERNATIVE_IDS], dtype=float)
-        ranks = np.array([by_alt[aid][1] for aid in ALTERNATIVE_IDS], dtype=int)
-        top_ids = tuple(
-            aid for aid, rank in zip(ALTERNATIVE_IDS, ranks) if int(rank) == 1
-        )
-        results[(method, scenario_id)] = MethodRanking(
-            method=method,
-            scores=scores,
-            ranks=ranks,
-            top_ids=top_ids,
-        )
-    return results
-
-
-def _extract_entry_value(entry: Any, field: str) -> Any:
-    """Ambil nilai skalar dari entri langsung atau dict hasil ``rank_scores``."""
-    if isinstance(entry, Mapping):
-        return entry[field]
-    return entry
-
-
-def _normalize_method_output(
-    method: str,
-    payload: Any,
-    alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
-) -> MethodRanking:
-    """Konversi keluaran metode perankingan (array atau dict per alternatif) ke ``MethodRanking``."""
-    if (
-        isinstance(payload, Mapping)
-        and "scores" not in payload
-        and "ranks" not in payload
-        and all(aid in payload for aid in alternative_ids)
-    ):
-        raw_scores: Any = payload
-        raw_ranks: Any = payload
+    perbandingan_dasar: np.ndarray | None = None,
+) -> KriteriaAktif:
+    if perbandingan_dasar is None:
+        perbandingan = muat_matriks_perbandingan()
     else:
-        raw_scores = payload["scores"] if isinstance(payload, Mapping) else payload.scores
-        raw_ranks = payload["ranks"] if isinstance(payload, Mapping) else payload.ranks
+        perbandingan = np.array(perbandingan_dasar, dtype=float, copy=True)
+    daftar_kriteria = [dict(entri_data) for entri_data in kriteria_dasar]
+    matriks = np.array(matriks_paper, dtype=float, copy=True)
 
-    if isinstance(raw_scores, Mapping):
-        scores = np.array(
-            [float(_extract_entry_value(raw_scores[aid], "score")) for aid in alternative_ids],
+    aturan_tambahan: dict[str, tuple[str, float | None, float | None]] = {}
+    label_aturan_tambahan: dict[str, str] = {}
+    wajib_positif: list[str] = []
+    daftar_perbandingan: list[list[float]] = []
+    kolom_tambahan: list[np.ndarray] = []
+
+    id_terkumpul: list[str] = list(ID_KRITERIA)
+    for spesifikasi in kriteria_tambahan:
+        id_baru = spesifikasi.id_kriteria
+        jenis_aturan = spesifikasi.jenis_aturan
+        daftar_kriteria.append(spesifikasi.ke_kamus_kriteria())
+        aturan_tambahan[id_baru] = ambil_spesifikasi_aturan(jenis_aturan)
+        label_aturan_tambahan[id_baru] = LABEL_ATURAN_KUSTOM[jenis_aturan]
+        if jenis_aturan == "range_0_100":
+            wajib_positif.append(id_baru)
+        rasio = spesifikasi.rasio_terhadap_kriteria_sebelumnya
+        rasio_baris = [
+            float(rasio.get(id_sebelumnya, 1.0)) for id_sebelumnya in id_terkumpul
+        ]
+        daftar_perbandingan.append(rasio_baris)
+        kolom_tambahan.append(np.array(spesifikasi.nilai_awal, dtype=float).reshape(-1, 1))
+        id_terkumpul.append(id_baru)
+
+    if kriteria_tambahan:
+        perbandingan = perluas_matriks_perbandingan(perbandingan, daftar_perbandingan)
+        matriks = np.hstack([matriks, *kolom_tambahan])
+    penanda_manfaat = buat_penanda_manfaat(daftar_kriteria, izinkan_tambahan=bool(kriteria_tambahan))
+
+    return KriteriaAktif(
+        kriteria=daftar_kriteria,
+        id_kriteria=tuple(id_terkumpul),
+        penanda_manfaat=penanda_manfaat,
+        matriks_bawaan=matriks,
+        matriks_perbandingan=perbandingan,
+        aturan_tambahan=aturan_tambahan,
+        label_aturan_tambahan=label_aturan_tambahan,
+        kolom_wajib_positif=tuple(wajib_positif),
+        jumlah_tambahan=len(kriteria_tambahan),
+    )
+
+
+def susun_baris_editor(
+    matriks: np.ndarray,
+    alternatif: Sequence[Mapping[str, str]],
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+) -> list[dict[str, Any]]:
+    nilai_matriks = np.asarray(matriks, dtype=float)
+    baris: list[dict[str, Any]] = []
+    for indeks_baris, paket in enumerate(alternatif):
+        entri_baris: dict[str, Any] = {
+            "Alternatif": paket["alternative"],
+            "Paket": paket["name"],
+        }
+        for indeks_kolom, id_kolom in enumerate(id_kriteria):
+            entri_baris[id_kolom] = float(nilai_matriks[indeks_baris, indeks_kolom])
+        baris.append(entri_baris)
+    return baris
+
+
+def ambil_matriks_dari_baris(
+    baris: Sequence[Mapping[str, Any]],
+    *,
+    id_alternatif: Sequence[str] = ID_ALTERNATIF,
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+) -> np.ndarray:
+    baris_urut = list(baris)
+    baris_per_id: dict[str, Mapping[str, Any]] = {}
+    for entri_baris in baris_urut:
+        id_paket = str(entri_baris.get("Alternatif", "")).strip()
+        if id_paket:
+            baris_per_id[id_paket] = entri_baris
+
+    matriks = np.full((len(id_alternatif), len(id_kriteria)), np.nan)
+    pakai_id_baris = len(baris_per_id) == len(id_alternatif) and all(
+        id_paket in baris_per_id for id_paket in id_alternatif
+    )
+
+    for indeks_baris, id_paket in enumerate(id_alternatif):
+        if pakai_id_baris:
+            entri_baris = baris_per_id[id_paket]
+        elif indeks_baris < len(baris_urut):
+            entri_baris = baris_urut[indeks_baris]
+        else:
+            continue
+
+        for indeks_kolom, id_kolom in enumerate(id_kriteria):
+            nilai_mentah = entri_baris.get(id_kolom)
+            if isinstance(nilai_mentah, bool):
+                continue
+            try:
+                matriks[indeks_baris, indeks_kolom] = float(nilai_mentah)
+            except (TypeError, ValueError):
+                continue
+    return matriks
+
+
+def matriks_berubah(
+    matriks: np.ndarray,
+    matriks_dasar: np.ndarray | None = None,
+) -> bool:
+    acuan = reset_kinerja() if matriks_dasar is None else matriks_dasar
+    matriks_sekarang = np.asarray(matriks, dtype=float)
+    if matriks_sekarang.shape != acuan.shape:
+        return True
+    if not np.all(np.isfinite(matriks_sekarang)):
+        return True
+    return not bool(np.array_equal(matriks_sekarang, acuan))
+
+
+def ambil_skenario(
+    modul_skenario: ModuleType | None = None,
+) -> tuple[tuple[str, ...], dict[str, str], bool]:
+    modul = modul_skenario if modul_skenario is not None else _coba_impor("prototype.scenarios")
+    if modul is None:
+        return ID_SKENARIO_CADANGAN, dict(LABEL_SKENARIO_CADANGAN), False
+
+    id_mentah = getattr(modul, "ID_SKENARIO", getattr(modul, "SCENARIO_IDS", ID_SKENARIO_CADANGAN))
+    label_mentah = getattr(
+        modul, "LABEL_SKENARIO", getattr(modul, "SCENARIO_LABELS", LABEL_SKENARIO_CADANGAN)
+    )
+    id_daftar_skenario = tuple(str(kode) for kode in id_mentah)
+    label_skenario = {kode: str(label_mentah.get(kode, kode)) for kode in id_daftar_skenario}
+    return id_daftar_skenario, label_skenario, True
+
+
+def ambil_catatan_skenario(
+    id_skenario: str,
+    modul_skenario: ModuleType | None = None,
+    *,
+    id_kriteria: Sequence[str] | None = None,
+) -> str:
+    modul = modul_skenario if modul_skenario is not None else _coba_impor("prototype.scenarios")
+    catatan = getattr(modul, "catatan_skenario", None)
+    nama_parameter = "id_kriteria"
+    if catatan is None:
+        catatan = getattr(modul, "scenario_note", None)
+        nama_parameter = "criteria_ids"
+    if catatan is None:
+        return CATATAN_FOKUS_SKENARIO.get(id_skenario, "")
+
+    if id_kriteria is not None and tuple(id_kriteria) != ID_KRITERIA:
+        try:
+            return str(catatan(id_skenario, **{nama_parameter: id_kriteria}))
+        except TypeError:
+            pass
+    return str(catatan(id_skenario))
+
+
+def _ubah_ke_vektor_bobot(
+    bobot_mentah: Any,
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+) -> np.ndarray:
+    if isinstance(bobot_mentah, Mapping):
+        return np.array([float(bobot_mentah[kode]) for kode in id_kriteria], dtype=float)
+    return np.asarray(bobot_mentah, dtype=float)
+
+
+def ambil_bobot(
+    id_skenario: str,
+    bobot_dasar: np.ndarray,
+    modul_skenario: ModuleType | None = None,
+    *,
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+) -> tuple[np.ndarray, np.ndarray, bool, bool]:
+    modul = modul_skenario if modul_skenario is not None else _coba_impor("prototype.scenarios")
+    vektor_dasar = np.array(bobot_dasar, dtype=float, copy=True)
+    daftar_id = tuple(id_kriteria)
+    pakai_kriteria_tambahan = daftar_id != ID_KRITERIA
+
+    hitung_bobot = getattr(modul, "bobot_aktif", None)
+    nama_parameter = "id_kriteria"
+    if hitung_bobot is None:
+        hitung_bobot = getattr(modul, "active_weights", None)
+        nama_parameter = "criteria_ids"
+    if hitung_bobot is None:
+        return vektor_dasar, vektor_dasar.copy(), False, id_skenario != "S0"
+
+    opsi = {}
+    if pakai_kriteria_tambahan:
+        opsi[nama_parameter] = daftar_id
+    bobot_s0 = _ubah_ke_vektor_bobot(hitung_bobot("S0", vektor_dasar, **opsi), daftar_id)
+    bobot_aktif = _ubah_ke_vektor_bobot(
+        hitung_bobot(id_skenario, vektor_dasar, **opsi), daftar_id
+    )
+    return bobot_s0, bobot_aktif, True, False
+
+
+def muat_acuan_peringkat(
+    jalur_acuan: Path | str = CSV_ACUAN_PERINGKAT,
+) -> dict[tuple[str, str], HasilPeringkat]:
+    hasil_per_skenario: dict[tuple[str, str], dict[str, tuple[float, int]]] = {}
+    jalur = Path(jalur_acuan)
+    with jalur.open(encoding="utf-8", newline="") as berkas:
+        for entri_baris in csv.DictReader(berkas):
+            kunci = (entri_baris["method"].strip().upper(), entri_baris["scenario"].strip())
+            hasil_per_skenario.setdefault(kunci, {})[entri_baris["alternative"].strip()] = (
+                float(entri_baris["score"]),
+                int(entri_baris["rank"]),
+            )
+
+    hasil: dict[tuple[str, str], HasilPeringkat] = {}
+    for (metode, id_skenario), per_alternatif in hasil_per_skenario.items():
+        skor = np.array([per_alternatif[id_paket][0] for id_paket in ID_ALTERNATIF], dtype=float)
+        peringkat = np.array([per_alternatif[id_paket][1] for id_paket in ID_ALTERNATIF], dtype=int)
+        id_pemenang = tuple(id_paket for id_paket, posisi in zip(ID_ALTERNATIF, peringkat) if posisi == 1)
+        hasil[(metode, id_skenario)] = HasilPeringkat(
+            metode=metode,
+            skor=skor,
+            peringkat=peringkat,
+            id_pemenang=id_pemenang,
+        )
+    return hasil
+
+
+def _ambil_nilai_entri(entri: Any, nama_nilai: str) -> Any:
+    if isinstance(entri, Mapping):
+        return entri[nama_nilai]
+    return entri
+
+
+def _normalkan_hasil_metode(
+    metode: str,
+    keluaran: Any,
+    id_alternatif: Sequence[str] = ID_ALTERNATIF,
+) -> HasilPeringkat:
+    if isinstance(keluaran, Mapping):
+        if "scores" not in keluaran and "ranks" not in keluaran and all(
+            id_paket in keluaran for id_paket in id_alternatif
+        ):
+            skor_mentah = peringkat_mentah = keluaran
+        else:
+            skor_mentah = keluaran["scores"]
+            peringkat_mentah = keluaran["ranks"]
+    elif isinstance(keluaran, HasilPeringkat):
+        skor_mentah = keluaran.skor
+        peringkat_mentah = keluaran.peringkat
+    else:
+        skor_mentah = keluaran.scores
+        peringkat_mentah = keluaran.ranks
+
+    if isinstance(skor_mentah, Mapping):
+        skor = np.array(
+            [float(_ambil_nilai_entri(skor_mentah[id_paket], "score")) for id_paket in id_alternatif],
             dtype=float,
         )
     else:
-        scores = np.asarray(raw_scores, dtype=float)
+        skor = np.asarray(skor_mentah, dtype=float)
 
-    if isinstance(raw_ranks, Mapping):
-        ranks = np.array(
-            [int(_extract_entry_value(raw_ranks[aid], "rank")) for aid in alternative_ids],
+    if isinstance(peringkat_mentah, Mapping):
+        peringkat = np.array(
+            [int(_ambil_nilai_entri(peringkat_mentah[id_paket], "rank")) for id_paket in id_alternatif],
             dtype=int,
         )
     else:
-        ranks = np.asarray(raw_ranks, dtype=int)
+        peringkat = np.asarray(peringkat_mentah, dtype=int)
 
-    top_ids = tuple(
-        aid for aid, rank in zip(alternative_ids, ranks) if int(rank) == 1
-    )
-    return MethodRanking(method=method, scores=scores, ranks=ranks, top_ids=top_ids)
+    id_pemenang = tuple(id_paket for id_paket, posisi in zip(id_alternatif, peringkat) if posisi == 1)
+    return HasilPeringkat(metode=metode, skor=skor, peringkat=peringkat, id_pemenang=id_pemenang)
 
 
-def compute_rankings(
-    matrix: np.ndarray,
-    weights: np.ndarray,
-    benefit_mask: np.ndarray,
-    scenario_id: str,
+def hitung_peringkat(
+    matriks: np.ndarray,
+    bobot: np.ndarray,
+    penanda_manfaat: np.ndarray,
+    id_skenario: str,
     *,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-    ranking_module: ModuleType | None = None,
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
-) -> tuple[MethodRanking | None, MethodRanking | None, bool]:
-    """Hitung TOPSIS dan SAW melalui ``prototype.ranking`` atau fallback fixture stub."""
-    mod = ranking_module if ranking_module is not None else _try_import("prototype.ranking")
-    ids = tuple(criteria_ids)
-    is_extended = ids != CRITERIA_IDS
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+    modul_peringkat: ModuleType | None = None,
+    jalur_acuan: Path | str = CSV_ACUAN_PERINGKAT,
+) -> tuple[HasilPeringkat | None, HasilPeringkat | None, bool]:
+    modul = modul_peringkat if modul_peringkat is not None else _coba_impor("prototype.ranking")
+    daftar_id = tuple(id_kriteria)
+    pakai_kriteria_tambahan = daftar_id != ID_KRITERIA
 
-    if mod is not None:
-        if hasattr(mod, "evaluate"):
-            evaluated = mod.evaluate(matrix, weights, benefit_mask)
-            topsis_payload = evaluated.get("TOPSIS") or evaluated.get("topsis")
-            saw_payload = evaluated.get("SAW") or evaluated.get("saw")
-            topsis = (
-                _normalize_method_output("TOPSIS", topsis_payload)
-                if topsis_payload is not None
-                else None
-            )
-            saw = (
-                _normalize_method_output("SAW", saw_payload)
-                if saw_payload is not None
-                else None
-            )
-            return topsis, saw, False
+    evaluasi = getattr(modul, "evaluasi", getattr(modul, "evaluate", None))
+    if evaluasi is not None:
+        hasil_evaluasi = evaluasi(matriks, bobot, penanda_manfaat)
+        keluaran_topsis = hasil_evaluasi.get("TOPSIS") or hasil_evaluasi.get("topsis")
+        keluaran_saw = hasil_evaluasi.get("SAW") or hasil_evaluasi.get("saw")
+        topsis = None
+        saw = None
+        if keluaran_topsis is not None:
+            topsis = _normalkan_hasil_metode("TOPSIS", keluaran_topsis)
+        if keluaran_saw is not None:
+            saw = _normalkan_hasil_metode("SAW", keluaran_saw)
+        return topsis, saw, False
 
-        if (
-            hasattr(mod, "topsis_scores")
-            and hasattr(mod, "saw_scores")
-            and hasattr(mod, "rank_scores")
-        ):
-            t_scores = mod.topsis_scores(matrix, weights, benefit_mask)
-            t_ranks = mod.rank_scores(t_scores)
-            if is_extended:
-                try:
-                    s_scores = mod.saw_scores(matrix, weights, benefit_mask, criteria_ids=ids)
-                except TypeError:
-                    s_scores = mod.saw_scores(matrix, weights, benefit_mask)
-            else:
-                s_scores = mod.saw_scores(matrix, weights, benefit_mask)
-            s_ranks = mod.rank_scores(s_scores)
-            topsis = _normalize_method_output(
-                "TOPSIS", {"scores": t_scores, "ranks": t_ranks}
-            )
-            saw = _normalize_method_output(
-                "SAW", {"scores": s_scores, "ranks": s_ranks}
-            )
-            return topsis, saw, False
+    hitung_topsis = getattr(modul, "skor_topsis", getattr(modul, "topsis_scores", None))
+    hitung_saw = getattr(modul, "skor_saw", None)
+    nama_parameter = "id_kriteria"
+    if hitung_saw is None:
+        hitung_saw = getattr(modul, "saw_scores", None)
+        nama_parameter = "criteria_ids"
+    urutkan = getattr(modul, "urutkan_skor", getattr(modul, "rank_scores", None))
+    if hitung_topsis is not None and hitung_saw is not None and urutkan is not None:
+        skor_topsis = hitung_topsis(matriks, bobot, penanda_manfaat)
+        peringkat_topsis = urutkan(skor_topsis)
 
-    fixture = load_fixture_rankings(fixture_path)
-    return fixture.get(("TOPSIS", scenario_id)), fixture.get(("SAW", scenario_id)), True
+        opsi = {}
+        if pakai_kriteria_tambahan:
+            opsi[nama_parameter] = daftar_id
+        try:
+            skor_saw = hitung_saw(matriks, bobot, penanda_manfaat, **opsi)
+        except TypeError:
+            if not pakai_kriteria_tambahan:
+                raise
+            skor_saw = hitung_saw(matriks, bobot, penanda_manfaat)
+        peringkat_saw = urutkan(skor_saw)
+
+        topsis = _normalkan_hasil_metode(
+            "TOPSIS", {"scores": skor_topsis, "ranks": peringkat_topsis}
+        )
+        saw = _normalkan_hasil_metode("SAW", {"scores": skor_saw, "ranks": peringkat_saw})
+        return topsis, saw, False
+
+    acuan = muat_acuan_peringkat(jalur_acuan)
+    return acuan.get(("TOPSIS", id_skenario)), acuan.get(("SAW", id_skenario)), True
 
 
-def build_dashboard_snapshot(
-    matrix: np.ndarray,
-    scenario_id: str,
-    benefit_mask: np.ndarray,
+def susun_ringkasan_dasbor(
+    matriks: np.ndarray,
+    id_skenario: str,
+    penanda_manfaat: np.ndarray,
     *,
-    paper_matrix: np.ndarray | None = None,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-    custom_rules: Mapping[str, tuple[str, float | None, float | None]] | None = None,
-    require_positive_columns: Sequence[str] = (),
-    pairwise_matrix: np.ndarray | None = None,
-    custom_criteria_count: int = 0,
-    alternatives: Sequence[Mapping[str, str]] | None = None,
-    corridor_nodes: Sequence[Mapping[str, Any]] | None = None,
-    corridor_transfers: Sequence[Mapping[str, str]] | None = None,
-    preview_alternative_id: str | None = None,
-    mode_filter: str | None = None,
-    scenarios_module: ModuleType | None = None,
-    ranking_module: ModuleType | None = None,
-    fixture_path: Path | str = DEFAULT_FIXTURE_CSV,
-) -> DashboardSnapshot:
-    """Bangun snapshot lengkap input, validasi, bobot, hasil peringkat, dan peta spasial."""
-    scenario_ids, scenario_labels, scenarios_available = resolve_scenarios(
-        scenarios_module=scenarios_module
+    matriks_paper: np.ndarray | None = None,
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+    aturan_tambahan: Mapping[str, tuple[str, float | None, float | None]] | None = None,
+    kolom_wajib_positif: Sequence[str] = (),
+    matriks_perbandingan: np.ndarray | None = None,
+    jumlah_kriteria_tambahan: int = 0,
+    alternatif: Sequence[Mapping[str, str]] | None = None,
+    simpul_koridor: Sequence[Mapping[str, Any]] | None = None,
+    alur_koridor: Sequence[Mapping[str, str]] | None = None,
+    id_pratinjau_alternatif: str | None = None,
+    filter_moda: str | None = None,
+    modul_skenario: ModuleType | None = None,
+    modul_peringkat: ModuleType | None = None,
+    jalur_acuan: Path | str = CSV_ACUAN_PERINGKAT,
+) -> RingkasanDasbor:
+    id_daftar_skenario, label_skenario, skenario_tersedia = ambil_skenario(
+        modul_skenario=modul_skenario
     )
-    selected_id = scenario_id if scenario_id in scenario_ids else scenario_ids[0]
-    ids = tuple(criteria_ids)
-    is_extended = custom_criteria_count > 0 or ids != CRITERIA_IDS or pairwise_matrix is not None
-
-    if is_extended:
-        active_pairwise = (
-            load_pairwise_matrix()
-            if pairwise_matrix is None
-            else np.array(pairwise_matrix, dtype=float, copy=True)
-        )
-        ahp_result = calculate_ahp_dynamic(active_pairwise, ids)
-        ahp_ri = get_random_index(len(ids))
+    id_terpilih = id_skenario if id_skenario in id_daftar_skenario else id_daftar_skenario[0]
+    daftar_id = tuple(id_kriteria)
+    if matriks_perbandingan is None:
+        perbandingan_aktif = muat_matriks_perbandingan()
     else:
-        active_pairwise = load_pairwise_matrix()
-        ahp_result = calculate_ahp()
-        ahp_ri = RI_7
+        perbandingan_aktif = np.array(matriks_perbandingan, dtype=float, copy=True)
 
-    s0_weights, active_weights, _, weights_is_stub = resolve_weights(
-        selected_id,
-        ahp_result.weights,
-        scenarios_module=scenarios_module,
-        criteria_ids=ids,
+    perlu_ahp_dinamis = (
+        jumlah_kriteria_tambahan > 0
+        or daftar_id != ID_KRITERIA
+        or matriks_perbandingan is not None
     )
-
-    errors = validate_performance(
-        matrix,
-        criteria_ids=ids,
-        custom_rules=custom_rules,
-        require_positive_columns=require_positive_columns,
-    )
-    modified = (
-        custom_criteria_count > 0
-        or is_matrix_modified(matrix, baseline_matrix=paper_matrix)
-    )
-    cr_inconsistent = bool(ahp_result.cr >= 0.10)
-
-    if errors:
-        ranking_mod = (
-            ranking_module
-            if ranking_module is not None
-            else _try_import("prototype.ranking")
-        )
-        return DashboardSnapshot(
-            scenario_ids=scenario_ids,
-            scenario_labels=scenario_labels,
-            scenario_id=selected_id,
-            baseline_weights=ahp_result.weights,
-            baseline_cr=ahp_result.cr,
-            active_weights=active_weights,
-            scenarios_available=scenarios_available,
-            weights_is_stub=weights_is_stub,
-            ranking_is_stub=ranking_mod is None,
-            is_modified=modified,
-            validation_errors=errors,
-            topsis=None,
-            saw=None,
-            s0_topsis=None,
-            criteria_ids=ids,
-            custom_criteria_count=custom_criteria_count,
-            ahp_ri=ahp_ri,
-            ahp_pairwise=active_pairwise,
-            cr_inconsistent=cr_inconsistent,
-            spatial=None,
-        )
-
-    topsis, saw, ranking_is_stub = compute_rankings(
-        matrix,
-        active_weights,
-        benefit_mask,
-        selected_id,
-        criteria_ids=ids,
-        ranking_module=ranking_module,
-        fixture_path=fixture_path,
-    )
-    if selected_id == "S0":
-        s0_topsis = topsis
+    if perlu_ahp_dinamis:
+        hasil_ahp = hitung_ahp_dinamis(perbandingan_aktif, daftar_id)
+        ri_ahp = ambil_indeks_acak(len(daftar_id))
     else:
-        s0_topsis, _, _ = compute_rankings(
-            matrix,
-            s0_weights,
-            benefit_mask,
-            "S0",
-            criteria_ids=ids,
-            ranking_module=ranking_module,
-            fixture_path=fixture_path,
-        )
+        hasil_ahp = hitung_ahp(perbandingan_aktif)
+        ri_ahp = RI_7
 
-    spatial: SpatialRecommendation | None = None
+    bobot_s0, bobot_aktif, _, bobot_cadangan = ambil_bobot(
+        id_terpilih,
+        hasil_ahp.bobot,
+        modul_skenario=modul_skenario,
+        id_kriteria=daftar_id,
+    )
+
+    kesalahan = validasi_kinerja(
+        matriks,
+        id_kriteria=daftar_id,
+        aturan_kustom=aturan_tambahan,
+        kolom_wajib_positif=kolom_wajib_positif,
+    )
+    berubah = (
+        jumlah_kriteria_tambahan > 0
+        or matriks_berubah(matriks, matriks_dasar=matriks_paper)
+    )
+    topsis = None
+    saw = None
+    topsis_s0 = None
+    if kesalahan:
+        modul_hitung = (
+            modul_peringkat
+            if modul_peringkat is not None
+            else _coba_impor("prototype.ranking")
+        )
+        peringkat_cadangan = modul_hitung is None
+    else:
+        topsis, saw, peringkat_cadangan = hitung_peringkat(
+            matriks,
+            bobot_aktif,
+            penanda_manfaat,
+            id_terpilih,
+            id_kriteria=daftar_id,
+            modul_peringkat=modul_peringkat,
+            jalur_acuan=jalur_acuan,
+        )
+        topsis_s0 = topsis
+        if id_terpilih != "S0":
+            topsis_s0, _, _ = hitung_peringkat(
+                matriks,
+                bobot_s0,
+                penanda_manfaat,
+                "S0",
+                id_kriteria=daftar_id,
+                modul_peringkat=modul_peringkat,
+                jalur_acuan=jalur_acuan,
+            )
+
+    peta: RekomendasiSpasial | None = None
     if topsis is not None:
-        alt_list = list(alternatives) if alternatives is not None else load_alternatives()
-        if corridor_nodes is not None and corridor_transfers is not None:
-            nodes_data = list(corridor_nodes)
-            transfers_data = list(corridor_transfers)
+        daftar_alternatif = list(alternatif) if alternatif is not None else muat_alternatif()
+        if simpul_koridor is not None and alur_koridor is not None:
+            data_simpul = list(simpul_koridor)
+            data_alur = list(alur_koridor)
         else:
-            nodes_data, transfers_data = load_spatial_reference_data()
-        scores_map = {
-            aid: float(topsis.scores[idx]) for idx, aid in enumerate(ALTERNATIVE_IDS)
+            data_simpul, data_alur = muat_data_acuan_peta()
+        skor_per_id = {
+            id_paket: float(topsis.skor[indeks]) for indeks, id_paket in enumerate(ID_ALTERNATIF)
         }
-        ranks_map = {
-            aid: int(topsis.ranks[idx]) for idx, aid in enumerate(ALTERNATIVE_IDS)
+        peringkat_per_id = {
+            id_paket: int(topsis.peringkat[indeks]) for indeks, id_paket in enumerate(ID_ALTERNATIF)
         }
-        spatial = build_spatial_recommendation(
-            topsis.top_ids,
-            scores_map,
-            ranks_map,
-            alt_list,
-            nodes_data,
-            transfers_data,
-            preview_alternative_id=preview_alternative_id,
-            mode_filter=mode_filter,
+        peta = buat_rekomendasi_spasial(
+            topsis.id_pemenang,
+            skor_per_id,
+            peringkat_per_id,
+            daftar_alternatif,
+            data_simpul,
+            data_alur,
+            id_alternatif_pratinjau=id_pratinjau_alternatif,
+            filter_moda=filter_moda,
         )
 
-    return DashboardSnapshot(
-        scenario_ids=scenario_ids,
-        scenario_labels=scenario_labels,
-        scenario_id=selected_id,
-        baseline_weights=ahp_result.weights,
-        baseline_cr=ahp_result.cr,
-        active_weights=active_weights,
-        scenarios_available=scenarios_available,
-        weights_is_stub=weights_is_stub,
-        ranking_is_stub=ranking_is_stub,
-        is_modified=modified,
-        validation_errors=[],
+    return RingkasanDasbor(
+        id_daftar_skenario=id_daftar_skenario,
+        label_skenario=label_skenario,
+        id_skenario=id_terpilih,
+        bobot_dasar=hasil_ahp.bobot,
+        cr_dasar=hasil_ahp.cr,
+        bobot_aktif=bobot_aktif,
+        skenario_tersedia=skenario_tersedia,
+        bobot_cadangan=bobot_cadangan,
+        peringkat_cadangan=peringkat_cadangan,
+        matriks_diubah=berubah,
+        kesalahan_validasi=kesalahan,
         topsis=topsis,
         saw=saw,
-        s0_topsis=s0_topsis,
-        criteria_ids=ids,
-        custom_criteria_count=custom_criteria_count,
-        ahp_ri=ahp_ri,
-        ahp_pairwise=active_pairwise,
-        cr_inconsistent=cr_inconsistent,
-        spatial=spatial,
+        topsis_s0=topsis_s0,
+        id_kriteria=daftar_id,
+        jumlah_kriteria_tambahan=jumlah_kriteria_tambahan,
+        ri_ahp=ri_ahp,
+        perbandingan_ahp=perbandingan_aktif,
+        cr_tidak_konsisten=bool(hasil_ahp.cr >= 0.10),
+        peta=peta,
     )
 
 
-def format_weight_rows(
-    criteria: Sequence[Mapping[str, str]],
-    s0_weights: np.ndarray,
-    active_weights: np.ndarray,
+def format_baris_bobot(
+    kriteria: Sequence[Mapping[str, str]],
+    bobot_s0: np.ndarray,
+    bobot_aktif: np.ndarray,
 ) -> list[dict[str, str]]:
-    """Format tabel bobot kriteria S0 dan skenario aktif ke 4 desimal."""
-    rows: list[dict[str, str]] = []
-    for idx, criterion in enumerate(criteria):
-        w_base = float(s0_weights[idx])
-        w_active = float(active_weights[idx])
-        delta = w_active - w_base
-        rows.append(
+    baris: list[dict[str, str]] = []
+    for indeks, entri_kriteria in enumerate(kriteria):
+        angka_dasar = float(bobot_s0[indeks])
+        angka_aktif = float(bobot_aktif[indeks])
+        selisih_bobot = angka_aktif - angka_dasar
+        baris.append(
             {
-                "Kriteria": criterion["criterion"],
-                "Nama": criterion["name"],
-                "Arah": criterion["direction"],
-                "Bobot S0": f"{w_base:.4f}",
-                "Bobot Aktif": f"{w_active:.4f}",
-                "Selisih": f"{delta:+.4f}",
+                "Kriteria": entri_kriteria["criterion"],
+                "Nama": entri_kriteria["name"],
+                "Arah": entri_kriteria["direction"],
+                "Bobot S0": f"{angka_dasar:.4f}",
+                "Bobot Aktif": f"{angka_aktif:.4f}",
+                "Selisih": f"{selisih_bobot:+.4f}",
             }
         )
-    return rows
+    return baris
 
 
-def build_ahp_matrix_rows(
-    pairwise_matrix: np.ndarray,
-    criteria_ids: Sequence[str],
+def susun_baris_matriks_ahp(
+    matriks_perbandingan: np.ndarray,
+    id_kriteria: Sequence[str],
 ) -> list[dict[str, str]]:
-    """Format matriks perbandingan berpasangan AHP n x n untuk tampilan transparansi UI."""
-    values = np.asarray(pairwise_matrix, dtype=float)
-    rows: list[dict[str, str]] = []
-    for i, row_id in enumerate(criteria_ids):
-        entry: dict[str, str] = {"Kriteria": str(row_id)}
-        for j, col_id in enumerate(criteria_ids):
-            entry[str(col_id)] = f"{float(values[i, j]):.4f}"
-        rows.append(entry)
-    return rows
+    nilai_matriks = np.asarray(matriks_perbandingan, dtype=float)
+    baris: list[dict[str, str]] = []
+    for indeks_baris, id_baris in enumerate(id_kriteria):
+        entri: dict[str, str] = {"Kriteria": str(id_baris)}
+        for indeks_kolom, id_kolom in enumerate(id_kriteria):
+            nilai = nilai_matriks[indeks_baris, indeks_kolom]
+            entri[str(id_kolom)] = f"{float(nilai):.4f}"
+        baris.append(entri)
+    return baris
 
 
-def format_ranking_rows(
-    ranking: MethodRanking,
-    alternatives: Sequence[Mapping[str, str]],
+def format_baris_peringkat(
+    hasil_peringkat: HasilPeringkat,
+    alternatif: Sequence[Mapping[str, str]],
     *,
-    score_label: str,
+    label_skor: str,
 ) -> list[dict[str, Any]]:
-    """Format tabel peringkat dengan skor 4 desimal dan penanda status seri."""
-    rank_counts: dict[int, int] = {}
-    for rank in ranking.ranks:
-        rank_int = int(rank)
-        rank_counts[rank_int] = rank_counts.get(rank_int, 0) + 1
+    jumlah_peringkat: dict[int, int] = {}
+    for peringkat in hasil_peringkat.peringkat:
+        angka_peringkat = int(peringkat)
+        jumlah_peringkat[angka_peringkat] = jumlah_peringkat.get(angka_peringkat, 0) + 1
 
-    indexed = [
-        (int(ranking.ranks[idx]), idx, alt)
-        for idx, alt in enumerate(alternatives)
+    paket_terurut = [
+        (int(hasil_peringkat.peringkat[indeks]), indeks, paket)
+        for indeks, paket in enumerate(alternatif)
     ]
-    indexed.sort(key=lambda item: (item[0], item[1]))
+    paket_terurut.sort()
 
-    rows: list[dict[str, Any]] = []
-    for rank_int, idx, alt in indexed:
-        is_tied = rank_counts[rank_int] > 1
-        if rank_int == 1 and is_tied:
+    baris: list[dict[str, Any]] = []
+    for angka_peringkat, indeks, paket in paket_terurut:
+        seri = jumlah_peringkat[angka_peringkat] > 1
+        if angka_peringkat == 1 and seri:
             status = "Peringkat 1 (seri)"
-        elif rank_int == 1:
+        elif angka_peringkat == 1:
             status = "Peringkat 1"
-        elif is_tied:
-            status = f"Seri peringkat {rank_int}"
+        elif seri:
+            status = f"Seri peringkat {angka_peringkat}"
         else:
             status = "-"
 
-        rows.append(
+        baris.append(
             {
-                "Peringkat": rank_int,
+                "Peringkat": angka_peringkat,
                 "Status": status,
-                "Alternatif": alt["alternative"],
-                "Paket": alt["name"],
-                score_label: f"{float(ranking.scores[idx]):.4f}",
+                "Alternatif": paket["alternative"],
+                "Paket": paket["name"],
+                label_skor: f"{float(hasil_peringkat.skor[indeks]):.4f}",
             }
         )
-    return rows
+    return baris
 
 
-def format_top_banner(
-    ranking: MethodRanking,
-    alternatives: Sequence[Mapping[str, str]],
+def format_ringkasan_pemenang(
+    hasil_peringkat: HasilPeringkat,
+    alternatif: Sequence[Mapping[str, str]],
 ) -> tuple[bool, str]:
-    """Buat ringkasan pemenang atau peringkat pertama seri untuk ditampilkan di UI."""
-    names_by_id = {alt["alternative"]: alt["name"] for alt in alternatives}
-    top_indices = [
-        idx for idx, rank in enumerate(ranking.ranks) if int(rank) == 1
+    nama_per_id = {paket["alternative"]: paket["name"] for paket in alternatif}
+    indeks_pemenang = [
+        indeks for indeks, peringkat in enumerate(hasil_peringkat.peringkat) if int(peringkat) == 1
     ]
-    if not top_indices:
-        return False, f"Tidak ada peringkat 1 terdeteksi untuk {ranking.method}."
+    if not indeks_pemenang:
+        return False, f"Tidak ada peringkat 1 terdeteksi untuk {hasil_peringkat.metode}."
 
-    top_score = float(ranking.scores[top_indices[0]])
-    if len(top_indices) > 1:
-        labels = ", ".join(
-            f"{ALTERNATIVE_IDS[idx]} ({names_by_id[ALTERNATIVE_IDS[idx]]})"
-            for idx in top_indices
+    skor_pemenang = float(hasil_peringkat.skor[indeks_pemenang[0]])
+    if len(indeks_pemenang) > 1:
+        daftar_label = ", ".join(
+            f"{ID_ALTERNATIF[indeks]} ({nama_per_id[ID_ALTERNATIF[indeks]]})"
+            for indeks in indeks_pemenang
         )
         return (
             True,
-            f"Peringkat 1 bersama (seri) pada {ranking.method}: {labels} — "
-            f"skor {top_score:.4f}.",
+            f"Peringkat 1 bersama (seri) pada {hasil_peringkat.metode}: {daftar_label} — "
+            f"skor {skor_pemenang:.4f}.",
         )
 
-    winner_idx = top_indices[0]
-    winner_id = ALTERNATIVE_IDS[winner_idx]
+    indeks_juara = indeks_pemenang[0]
+    id_pemenang = ID_ALTERNATIF[indeks_juara]
     return (
         False,
-        f"Peringkat 1 {ranking.method}: {winner_id} · {names_by_id[winner_id]} "
-        f"(skor {top_score:.4f}).",
+        f"Peringkat 1 {hasil_peringkat.metode}: {id_pemenang} · {nama_per_id[id_pemenang]} "
+        f"(skor {skor_pemenang:.4f}).",
     )
 
 
-def build_comparison_chart_rows(
-    s0_topsis: MethodRanking,
-    active_topsis: MethodRanking,
-    scenario_id: str,
-    scenario_labels: Mapping[str, str],
+def susun_baris_grafik_pembanding(
+    topsis_s0: HasilPeringkat,
+    topsis_aktif: HasilPeringkat,
+    id_skenario: str,
+    label_skenario: Mapping[str, str],
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Siapkan data grafik batang TOPSIS S0 vs skenario aktif (dibulatkan 4 desimal untuk tampilan)."""
-    s0_label = scenario_labels.get("S0", "S0 · Dasar")
-    active_label = scenario_labels.get(scenario_id, scenario_id)
+    label_s0 = label_skenario.get("S0", "S0 · Dasar")
+    label_aktif = label_skenario.get(id_skenario, id_skenario)
 
-    rows: list[dict[str, Any]] = []
-    for idx, alt_id in enumerate(ALTERNATIVE_IDS):
-        entry: dict[str, Any] = {
-            "Alternatif": alt_id,
-            s0_label: round(float(s0_topsis.scores[idx]), 4),
+    baris: list[dict[str, Any]] = []
+    for indeks, id_paket in enumerate(ID_ALTERNATIF):
+        entri: dict[str, Any] = {
+            "Alternatif": id_paket,
+            label_s0: round(float(topsis_s0.skor[indeks]), 4),
         }
-        if scenario_id != "S0":
-            entry[active_label] = round(float(active_topsis.scores[idx]), 4)
-        rows.append(entry)
+        if id_skenario != "S0":
+            entri[label_aktif] = round(float(topsis_aktif.skor[indeks]), 4)
+        baris.append(entri)
 
-    y_columns = [s0_label] if scenario_id == "S0" else [s0_label, active_label]
-    return rows, y_columns
+    kolom_sumbu_y = [label_s0] if id_skenario == "S0" else [label_s0, label_aktif]
+    return baris, kolom_sumbu_y
 
 
-def build_criteria_reference_rows(
-    criteria: Sequence[Mapping[str, str]],
+def susun_baris_acuan_kriteria(
+    kriteria: Sequence[Mapping[str, str]],
     *,
-    custom_rule_labels: Mapping[str, str] | None = None,
+    label_aturan_tambahan: Mapping[str, str] | None = None,
 ) -> list[dict[str, str]]:
-    """Siapkan tabel referensi kamus kriteria C1–Cn beserta aturan validasinya."""
-    merged_labels = dict(CRITERION_RULE_LABELS)
-    if custom_rule_labels:
-        merged_labels.update(custom_rule_labels)
+    gabungan_label = dict(LABEL_ATURAN_KRITERIA)
+    if label_aturan_tambahan:
+        gabungan_label.update(label_aturan_tambahan)
     return [
         {
-            "Kriteria": item["criterion"],
-            "Nama": item["name"],
-            "Satuan": item["unit"],
-            "Arah": item["direction"],
-            "Rentang / Aturan Input": merged_labels.get(item["criterion"], "-"),
+            "Kriteria": entri_data["criterion"],
+            "Nama": entri_data["name"],
+            "Satuan": entri_data["unit"],
+            "Arah": entri_data["direction"],
+            "Rentang / Aturan Input": gabungan_label.get(entri_data["criterion"], "-"),
         }
-        for item in criteria
+        for entri_data in kriteria
     ]
 
 
 __all__ = [
-    "ActiveCriteriaContext",
-    "CRITERION_RULE_LABELS",
-    "CUSTOM_RULE_DEFAULTS",
-    "CUSTOM_RULE_LABELS",
-    "CustomCriterionSpec",
-    "DEFAULT_FIXTURE_CSV",
-    "DashboardSnapshot",
-    "FALLBACK_SCENARIO_IDS",
-    "FALLBACK_SCENARIO_LABELS",
-    "MAX_CRITERIA",
-    "MethodRanking",
-    "SAATY_LABEL_TO_VALUE",
-    "SAATY_SCALE_LABELS",
-    "SAATY_SCALE_OPTIONS",
-    "SCENARIO_FOCUS_NOTES",
-    "build_active_criteria_context",
-    "build_ahp_matrix_rows",
-    "build_comparison_chart_rows",
-    "build_criteria_reference_rows",
-    "build_custom_criterion_spec",
-    "build_dashboard_snapshot",
-    "build_editor_rows",
-    "compute_rankings",
-    "extract_matrix_from_rows",
-    "format_ranking_rows",
-    "format_top_banner",
-    "format_weight_rows",
-    "is_matrix_modified",
-    "load_fixture_rankings",
-    "load_reference_data",
-    "load_spatial_reference_data",
-    "remove_custom_criterion",
-    "resolve_scenario_note",
-    "resolve_scenarios",
-    "resolve_weights",
-    "saaty_value_to_label",
-    "update_custom_criterion_pairwise",
+    "KriteriaAktif",
+    "LABEL_ATURAN_KRITERIA",
+    "NILAI_BAWAAN_ATURAN_KUSTOM",
+    "LABEL_ATURAN_KUSTOM",
+    "KriteriaTambahan",
+    "CSV_ACUAN_PERINGKAT",
+    "RingkasanDasbor",
+    "ID_SKENARIO_CADANGAN",
+    "LABEL_SKENARIO_CADANGAN",
+    "JUMLAH_MAKSIMUM_KRITERIA",
+    "HasilPeringkat",
+    "NILAI_PER_LABEL_SAATY",
+    "LABEL_SKALA_SAATY",
+    "PILIHAN_SKALA_SAATY",
+    "CATATAN_FOKUS_SKENARIO",
+    "susun_kriteria_aktif",
+    "susun_baris_matriks_ahp",
+    "susun_baris_grafik_pembanding",
+    "susun_baris_acuan_kriteria",
+    "buat_kriteria_tambahan",
+    "susun_ringkasan_dasbor",
+    "susun_baris_editor",
+    "hitung_peringkat",
+    "ambil_matriks_dari_baris",
+    "format_baris_peringkat",
+    "format_ringkasan_pemenang",
+    "format_baris_bobot",
+    "matriks_berubah",
+    "muat_acuan_peringkat",
+    "muat_data_acuan",
+    "muat_data_acuan_peta",
+    "hapus_kriteria_tambahan",
+    "ambil_catatan_skenario",
+    "ambil_skenario",
+    "ambil_bobot",
+    "cari_label_saaty",
+    "perbarui_perbandingan_kriteria_tambahan",
 ]

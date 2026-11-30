@@ -1,14 +1,3 @@
-"""Loader dan validasi data default untuk DSS Mobilitas Jatinangor.
-
-Modul ini adalah milik Peran 1 (Data & validasi). Isinya murni Python: tidak
-mengimpor Streamlit, tidak menyimpan state global yang bisa berubah, dan selalu
-mengembalikan nilai dengan presisi float penuh.
-
-Urutan ID selalu mengikuti urutan CSV, yaitu A1-A5 untuk alternatif dan C1-C7
-untuk kriteria. Modul perankingan mengindeks kolom matriks secara posisional,
-jadi urutan ini adalah kontrak, bukan detail tampilan.
-"""
-
 from __future__ import annotations
 
 import csv
@@ -17,259 +6,206 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
-ALTERNATIVE_IDS: tuple[str, ...] = ("A1", "A2", "A3", "A4", "A5")
-CRITERIA_IDS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
+ID_ALTERNATIF: tuple[str, ...] = ("A1", "A2", "A3", "A4", "A5")
+ID_KRITERIA: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
 
-DATA_DIR: Path = Path(__file__).resolve().parents[1] / "data"
-DEFAULT_ALTERNATIVES_CSV: Path = DATA_DIR / "alternatives.csv"
-DEFAULT_CRITERIA_CSV: Path = DATA_DIR / "criteria.csv"
-DEFAULT_PERFORMANCE_CSV: Path = DATA_DIR / "performance.csv"
+DIREKTORI_DATA: Path = Path(__file__).resolve().parents[1] / "data"
+CSV_ALTERNATIF_BAWAAN: Path = DIREKTORI_DATA / "alternatives.csv"
+CSV_KRITERIA_BAWAAN: Path = DIREKTORI_DATA / "criteria.csv"
+CSV_KINERJA_BAWAAN: Path = DIREKTORI_DATA / "performance.csv"
 
-_VALID_DIRECTIONS: frozenset[str] = frozenset({"benefit", "cost"})
-
-# Catatan untuk peninjau: ``_read_rows`` di bawah berbagi beberapa langkah dengan
-# ``ahp.load_pairwise_matrix`` (cek kolom kunci, cek sel kosong, parse float
-# beserta nama sel). Keduanya tidak identik: ``data.py`` sensitif terhadap urutan
-# baris, sedangkan ``ahp.py`` memetakan per ID sehingga urutan bebas. Menyatukan
-# keduanya berarti menyentuh modul milik peran lain, jadi penyatuan ditunda
-# sampai pemilik ``ahp.py`` menyetujuinya.
+_ARAH_VALID: frozenset[str] = frozenset({"benefit", "cost"})
 
 
-def _read_rows(csv_path: Path | str, *, key_column: str) -> list[dict[str, str]]:
-    """Baca seluruh baris CSV menjadi daftar dict dan pastikan kolom kunci ada.
+def _baca_baris_csv(jalur_csv: Path | str, *, kolom_kunci: str) -> list[dict[str, str]]:
+    jalur = Path(jalur_csv)
+    if not jalur.is_file():
+        raise FileNotFoundError(f"Berkas CSV tidak ditemukan: {jalur}")
 
-    Berkas dibaca dengan ``utf-8-sig`` agar UTF-8 ber-BOM (misalnya hasil ekspor
-    "CSV UTF-8" Excel) tidak membuat nama kolom pertama ikut membawa BOM.
-    Untuk berkas tanpa BOM, perilakunya sama saja.
-    """
-    path = Path(csv_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Berkas CSV tidak ditemukan: {path}")
-
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        fieldnames = reader.fieldnames or []
-        if key_column not in fieldnames:
+    with jalur.open(encoding="utf-8-sig", newline="") as berkas:
+        pembaca = csv.DictReader(berkas)
+        judul_kolom = pembaca.fieldnames or []
+        if kolom_kunci not in judul_kolom:
             raise ValueError(
-                f"Kolom '{key_column}' tidak ditemukan pada berkas {path.name}."
+                f"Kolom '{kolom_kunci}' tidak ditemukan pada berkas {jalur.name}."
             )
-        rows = [dict(row) for row in reader]
+        baris = list(pembaca)
 
-    if not rows:
-        raise ValueError(f"Berkas {path.name} tidak berisi satu baris data pun.")
-    return rows
+    if not baris:
+        raise ValueError(f"Berkas {jalur.name} tidak berisi satu baris data pun.")
+    return baris
 
 
-def _check_identifier_order(
-    identifiers: Sequence[str],
-    expected: Sequence[str],
+def _periksa_urutan_id(
+    daftar_id: Sequence[str],
+    acuan: Sequence[str],
     *,
-    filename: str,
+    nama_berkas: str,
 ) -> None:
-    """Pastikan urutan ID sama persis dengan urutan baku, dan sebut baris pertama yang menyimpang."""
-    if tuple(identifiers) == tuple(expected):
+    if tuple(daftar_id) == tuple(acuan):
         return
 
-    seen: set[str] = set()
-    for index, identifier in enumerate(identifiers):
-        if identifier in seen:
+    id_tercatat: set[str] = set()
+    for indeks, id_baris in enumerate(daftar_id):
+        if id_baris in id_tercatat:
             raise ValueError(
-                f"ID duplikat pada {filename}: '{identifier}' muncul lebih dari sekali."
+                f"ID duplikat pada {nama_berkas}: '{id_baris}' muncul lebih dari sekali."
             )
-        seen.add(identifier)
-        if index >= len(expected) or identifier != expected[index]:
-            expected_id = expected[index] if index < len(expected) else "-"
+        id_tercatat.add(id_baris)
+        if indeks >= len(acuan) or id_baris != acuan[indeks]:
+            id_seharusnya = acuan[indeks] if indeks < len(acuan) else "-"
             raise ValueError(
-                f"Urutan ID salah pada baris {index + 2} berkas {filename}: "
-                f"diterima '{identifier}', diharapkan '{expected_id}'. "
-                f"Urutan baku: {', '.join(expected)}."
+                f"Urutan ID salah pada baris {indeks + 2} berkas {nama_berkas}: "
+                f"diterima '{id_baris}', diharapkan '{id_seharusnya}'. "
+                f"Urutan baku: {', '.join(acuan)}."
             )
     raise ValueError(
-        f"Jumlah baris pada {filename} harus {len(expected)}, diterima {len(identifiers)}."
+        f"Jumlah baris pada {nama_berkas} harus {len(acuan)}, diterima {len(daftar_id)}."
     )
 
 
-def _require_column(rows: Sequence[dict[str, str]], column: str, *, filename: str) -> None:
-    """Pastikan setiap baris memiliki isi untuk kolom tertentu."""
-    for index, row in enumerate(rows, start=1):
-        raw_value = row.get(column)
-        if raw_value is None or raw_value.strip() == "":
+def _periksa_kolom_wajib(baris: Sequence[dict[str, str]], kolom: str, *, nama_berkas: str) -> None:
+    for indeks, baris in enumerate(baris, start=1):
+        nilai_mentah = baris.get(kolom)
+        if nilai_mentah is None or nilai_mentah.strip() == "":
             raise ValueError(
-                f"Kolom '{column}' kosong pada baris {index} berkas {filename}."
+                f"Kolom '{kolom}' kosong pada baris {indeks} berkas {nama_berkas}."
             )
 
 
-def load_alternatives(
-    csv_path: Path | str = DEFAULT_ALTERNATIVES_CSV,
+def muat_alternatif(
+    jalur_csv: Path | str = CSV_ALTERNATIF_BAWAAN,
 ) -> list[dict[str, str]]:
-    """Muat lima paket intervensi A1-A5 beserta nama dan deskripsinya.
+    jalur = Path(jalur_csv)
+    baris = _baca_baris_csv(jalur, kolom_kunci="alternative")
+    for kolom in ("alternative", "name", "description"):
+        _periksa_kolom_wajib(baris, kolom, nama_berkas=jalur.name)
 
-    Baris dikembalikan sesuai urutan CSV. Setiap dict berisi kunci
-    ``alternative``, ``name``, dan ``description``.
-    """
-    path = Path(csv_path)
-    rows = _read_rows(path, key_column="alternative")
-    for column in ("alternative", "name", "description"):
-        _require_column(rows, column, filename=path.name)
-
-    alternatives = [
+    alternatif = [
         {
-            "alternative": row["alternative"].strip(),
-            "name": row["name"].strip(),
-            "description": row["description"].strip(),
+            "alternative": baris["alternative"].strip(),
+            "name": baris["name"].strip(),
+            "description": baris["description"].strip(),
         }
-        for row in rows
+        for baris in baris
     ]
 
-    _check_identifier_order(
-        [item["alternative"] for item in alternatives], ALTERNATIVE_IDS, filename=path.name
+    _periksa_urutan_id(
+        [entri["alternative"] for entri in alternatif], ID_ALTERNATIF, nama_berkas=jalur.name
     )
-    return alternatives
+    return alternatif
 
 
-def load_criteria(csv_path: Path | str = DEFAULT_CRITERIA_CSV) -> list[dict[str, str]]:
-    """Muat definisi tujuh kriteria C1-C7 sesuai urutan CSV.
+def muat_kriteria(jalur_csv: Path | str = CSV_KRITERIA_BAWAAN) -> list[dict[str, str]]:
+    jalur = Path(jalur_csv)
+    baris = _baca_baris_csv(jalur, kolom_kunci="criterion")
+    for kolom in ("criterion", "name", "unit", "direction"):
+        _periksa_kolom_wajib(baris, kolom, nama_berkas=jalur.name)
 
-    Setiap dict berisi ``criterion``, ``name``, ``unit``, dan ``direction``.
-    Nilai ``direction`` hanya boleh ``benefit`` atau ``cost``.
-    """
-    path = Path(csv_path)
-    rows = _read_rows(path, key_column="criterion")
-    for column in ("criterion", "name", "unit", "direction"):
-        _require_column(rows, column, filename=path.name)
-
-    criteria = [
+    kriteria = [
         {
-            "criterion": row["criterion"].strip(),
-            "name": row["name"].strip(),
-            "unit": row["unit"].strip(),
-            "direction": row["direction"].strip().lower(),
+            "criterion": baris["criterion"].strip(),
+            "name": baris["name"].strip(),
+            "unit": baris["unit"].strip(),
+            "direction": baris["direction"].strip().lower(),
         }
-        for row in rows
+        for baris in baris
     ]
 
-    _check_identifier_order(
-        [item["criterion"] for item in criteria], CRITERIA_IDS, filename=path.name
+    _periksa_urutan_id(
+        [entri["criterion"] for entri in kriteria], ID_KRITERIA, nama_berkas=jalur.name
     )
 
-    invalid = [
-        f"{item['criterion']}={item['direction']}"
-        for item in criteria
-        if item["direction"] not in _VALID_DIRECTIONS
+    arah_tidak_valid = [
+        f"{entri['criterion']}={entri['direction']}"
+        for entri in kriteria
+        if entri["direction"] not in _ARAH_VALID
     ]
-    if invalid:
+    if arah_tidak_valid:
         raise ValueError(
             "Arah kriteria hanya boleh 'benefit' atau 'cost'; "
-            f"nilai tidak dikenal: {', '.join(invalid)} pada {path.name}."
+            f"nilai tidak dikenal: {', '.join(arah_tidak_valid)} pada {jalur.name}."
         )
-    return criteria
+    return kriteria
 
 
-def benefit_mask_from_criteria(
-    criteria: Sequence[dict[str, str]],
+def buat_penanda_manfaat(
+    kriteria: Sequence[dict[str, str]],
     *,
-    allow_dynamic: bool = False,
+    izinkan_tambahan: bool = False,
 ) -> np.ndarray:
-    """Turunkan mask boolean kriteria benefit dari daftar definisi kriteria.
-
-    Nilai ``True`` menandai kriteria benefit, ``False`` menandai cost. Arah
-    selalu dibaca dari data, tidak pernah di-hardcode, agar perubahan pada
-    ``data/criteria.csv`` langsung terpakai tanpa menyunting kode.
-
-    Arah yang tidak dikenal ditolak, bukan diperlakukan sebagai cost. Salah
-    ketik pada ``criteria.csv`` akan membalik arah sebuah kriteria dan
-    menghasilkan peringkat yang salah tanpa pesan apa pun, jadi jalur ini
-    sengaja dibuat ketat.
-    """
-    if allow_dynamic:
-        if len(criteria) < len(CRITERIA_IDS):
+    if izinkan_tambahan:
+        if len(kriteria) < len(ID_KRITERIA):
             raise ValueError(
-                f"Jumlah kriteria minimal {len(CRITERIA_IDS)}, diterima {len(criteria)}."
+                f"Jumlah kriteria minimal {len(ID_KRITERIA)}, diterima {len(kriteria)}."
             )
-    elif len(criteria) != len(CRITERIA_IDS):
+    elif len(kriteria) != len(ID_KRITERIA):
         raise ValueError(
-            f"Jumlah kriteria harus {len(CRITERIA_IDS)}, diterima {len(criteria)}."
+            f"Jumlah kriteria harus {len(ID_KRITERIA)}, diterima {len(kriteria)}."
         )
 
-    directions: list[str] = []
-    for index, item in enumerate(criteria, start=1):
-        if "direction" not in item:
+    penanda_manfaat: list[bool] = []
+    for indeks, entri in enumerate(kriteria, start=1):
+        if "direction" not in entri:
             raise ValueError(
-                f"Kriteria pada urutan {index} tidak memiliki kunci 'direction'."
+                f"Kriteria pada urutan {indeks} tidak memiliki kunci 'direction'."
             )
-        direction = str(item["direction"]).strip().lower()
-        if direction not in _VALID_DIRECTIONS:
-            label = item.get("criterion", f"urutan {index}")
+        arah = str(entri["direction"]).strip().lower()
+        if arah not in _ARAH_VALID:
+            label = entri.get("criterion", f"urutan {indeks}")
             raise ValueError(
                 "Arah kriteria hanya boleh 'benefit' atau 'cost'; "
-                f"{label} bernilai '{item['direction']}'."
+                f"{label} bernilai '{entri['direction']}'."
             )
-        directions.append(direction)
+        penanda_manfaat.append(arah == "benefit")
 
-    return np.array([direction == "benefit" for direction in directions], dtype=bool)
-
-
-def load_benefit_mask(csv_path: Path | str = DEFAULT_CRITERIA_CSV) -> np.ndarray:
-    """Muat mask arah kriteria C1-C7 langsung dari ``data/criteria.csv``."""
-    return benefit_mask_from_criteria(load_criteria(csv_path))
+    return np.array(penanda_manfaat, dtype=bool)
 
 
-def load_performance(
-    csv_path: Path | str = DEFAULT_PERFORMANCE_CSV,
+def muat_penanda_manfaat(jalur_csv: Path | str = CSV_KRITERIA_BAWAAN) -> np.ndarray:
+    return buat_penanda_manfaat(muat_kriteria(jalur_csv))
+
+
+def muat_kinerja(
+    jalur_csv: Path | str = CSV_KINERJA_BAWAAN,
 ) -> np.ndarray:
-    """Muat matriks kinerja 5x7 dari CSV sebagai ``numpy.ndarray`` float.
+    jalur = Path(jalur_csv)
+    baris = _baca_baris_csv(jalur, kolom_kunci="alternative")
 
-    Baris mengikuti urutan A1-A5 dan kolom mengikuti urutan C1-C7. Sel yang
-    kosong atau bukan angka ditolak dengan pesan yang menyebut sel tersebut.
-    Validasi rentang nilai bukan tanggung jawab fungsi ini; gunakan
-    :func:`validate_performance` untuk memeriksa isi matriks.
-    """
-    path = Path(csv_path)
-    rows = _read_rows(path, key_column="alternative")
+    daftar_id = [(baris.get("alternative") or "").strip() for baris in baris]
+    _periksa_urutan_id(daftar_id, ID_ALTERNATIF, nama_berkas=jalur.name)
 
-    identifiers = [(row.get("alternative") or "").strip() for row in rows]
-    _check_identifier_order(identifiers, ALTERNATIVE_IDS, filename=path.name)
-
-    first_row = rows[0]
-    missing_columns = [
-        criterion_id for criterion_id in CRITERIA_IDS if criterion_id not in first_row
+    baris_pertama = baris[0]
+    kolom_kurang = [
+        id_kriteria for id_kriteria in ID_KRITERIA if id_kriteria not in baris_pertama
     ]
-    if missing_columns:
+    if kolom_kurang:
         raise ValueError(
-            f"Kolom {', '.join(missing_columns)} tidak ada pada berkas {path.name}."
+            f"Kolom {', '.join(kolom_kurang)} tidak ada pada berkas {jalur.name}."
         )
 
-    matrix = np.empty((len(ALTERNATIVE_IDS), len(CRITERIA_IDS)), dtype=float)
-    for row_index, (alternative_id, row) in enumerate(zip(identifiers, rows)):
-        for column_index, criterion_id in enumerate(CRITERIA_IDS):
-            raw_value = row.get(criterion_id)
-            if raw_value is None or raw_value.strip() == "":
+    matriks = np.empty((len(ID_ALTERNATIF), len(ID_KRITERIA)), dtype=float)
+    for indeks_baris, (id_alternatif, baris) in enumerate(zip(daftar_id, baris)):
+        for indeks_kolom, id_kriteria in enumerate(ID_KRITERIA):
+            nilai_mentah = baris.get(id_kriteria)
+            if nilai_mentah is None or nilai_mentah.strip() == "":
                 raise ValueError(
-                    f"Nilai kosong pada sel ({alternative_id}, {criterion_id}) "
-                    f"berkas {path.name}."
+                    f"Nilai kosong pada sel ({id_alternatif}, {id_kriteria}) "
+                    f"berkas {jalur.name}."
                 )
             try:
-                value = float(raw_value)
-            except ValueError as exc:
+                nilai = float(nilai_mentah)
+            except ValueError as penyebab:
                 raise ValueError(
-                    f"Nilai bukan angka pada sel ({alternative_id}, {criterion_id}): "
-                    f"{raw_value!r}."
-                ) from exc
-            matrix[row_index, column_index] = value
+                    f"Nilai bukan angka pada sel ({id_alternatif}, {id_kriteria}): "
+                    f"{nilai_mentah!r}."
+                ) from penyebab
+            matriks[indeks_baris, indeks_kolom] = nilai
 
-    return matrix
-
-
-def _format_number(value: float) -> str:
-    """Format angka untuk pesan kesalahan tanpa nol berlebih di belakang koma."""
-    return f"{value:g}"
+    return matriks
 
 
-#: Aturan rentang per kriteria, mengikuti ``docs/model-reference.md``.
-#: Rentang terikat pada ID kriteria, bukan pada arah benefit/cost: C7 adalah
-#: benefit namun rentangnya 1-5, bukan 0-100. ``criteria.csv`` tidak memuat
-#: kolom batas eksplisit, sehingga batas di sini adalah konstanta spesifikasi.
-_CRITERION_RULES: dict[str, tuple[str, float | None, float | None]] = {
+_ATURAN_KRITERIA: dict[str, tuple[str, float | None, float | None]] = {
     "C1": ("positive", None, None),
     "C2": ("positive", None, None),
     "C3": ("range", 0.0, 100.0),
@@ -279,215 +215,173 @@ _CRITERION_RULES: dict[str, tuple[str, float | None, float | None]] = {
     "C7": ("range", 1.0, 5.0),
 }
 
-#: Preset aturan validasi untuk kriteria kustom (C8+).
-CUSTOM_RULE_SPECS: dict[str, tuple[str, float | None, float | None]] = {
+SPESIFIKASI_ATURAN_KUSTOM: dict[str, tuple[str, float | None, float | None]] = {
     "range_1_5": ("range", 1.0, 5.0),
     "positive": ("positive", None, None),
     "range_0_100": ("range", 0.0, 100.0),
 }
 
-#: Label aturan validasi kriteria kustom untuk tampilan UI.
-CUSTOM_RULE_LABELS: dict[str, str] = {
+LABEL_ATURAN_KUSTOM: dict[str, str] = {
     "range_1_5": "1–5 (boleh pecahan)",
     "positive": "> 0",
     "range_0_100": "0–100 (minimal satu > 0)",
 }
 
-#: Nilai awal default yang valid untuk kriteria kustom sesuai tipe rentangnya.
-CUSTOM_RULE_DEFAULTS: dict[str, float] = {
+NILAI_BAWAAN_ATURAN_KUSTOM: dict[str, float] = {
     "range_1_5": 3.0,
     "positive": 10.0,
     "range_0_100": 50.0,
 }
 
-#: Kriteria yang harus memiliki minimal satu nilai positif pada kolomnya.
-_REQUIRE_POSITIVE_COLUMN: frozenset[str] = frozenset({"C3", "C5"})
+_KOLOM_WAJIB_POSITIF: frozenset[str] = frozenset({"C3", "C5"})
 
 
-def rule_spec_for_kind(rule_kind: str) -> tuple[str, float | None, float | None]:
-    """Kembalikan spesifikasi aturan validasi dari nama preset aturan kriteria kustom."""
-    if rule_kind not in CUSTOM_RULE_SPECS:
-        valid = ", ".join(CUSTOM_RULE_SPECS)
+def ambil_spesifikasi_aturan(jenis_aturan: str) -> tuple[str, float | None, float | None]:
+    if jenis_aturan not in SPESIFIKASI_ATURAN_KUSTOM:
+        pilihan = ", ".join(SPESIFIKASI_ATURAN_KUSTOM)
         raise ValueError(
-            f"Aturan validasi kriteria kustom tidak dikenal: {rule_kind!r}. Pilihan: {valid}."
+            f"Aturan validasi kriteria kustom tidak dikenal: {jenis_aturan!r}. Pilihan: {pilihan}."
         )
-    return CUSTOM_RULE_SPECS[rule_kind]
+    return SPESIFIKASI_ATURAN_KUSTOM[jenis_aturan]
 
 
-def validate_custom_criterion_definition(
+def validasi_definisi_kriteria_kustom(
     *,
-    name: str,
-    unit: str,
-    direction: str,
-    rule_kind: str,
+    nama: str,
+    satuan: str,
+    arah: str,
+    jenis_aturan: str,
 ) -> list[str]:
-    """Validasi metadata kriteria tambahan sebelum dimasukkan ke model."""
-    errors: list[str] = []
-    if not str(name).strip():
-        errors.append("Nama kriteria tambahan wajib diisi.")
-    if not str(unit).strip():
-        errors.append("Satuan kriteria tambahan wajib diisi.")
-    normalized_direction = str(direction).strip().lower()
-    if normalized_direction not in _VALID_DIRECTIONS:
-        errors.append("Arah kriteria tambahan harus 'benefit' atau 'cost'.")
-    if rule_kind not in CUSTOM_RULE_SPECS:
-        errors.append(f"Aturan rentang '{rule_kind}' tidak dikenal.")
-    elif normalized_direction == "cost" and rule_kind == "range_0_100":
-        errors.append(
+    pesan_kesalahan: list[str] = []
+    if not str(nama).strip():
+        pesan_kesalahan.append("Nama kriteria tambahan wajib diisi.")
+    if not str(satuan).strip():
+        pesan_kesalahan.append("Satuan kriteria tambahan wajib diisi.")
+    arah_baku = str(arah).strip().lower()
+    if arah_baku not in _ARAH_VALID:
+        pesan_kesalahan.append("Arah kriteria tambahan harus 'benefit' atau 'cost'.")
+    if jenis_aturan not in SPESIFIKASI_ATURAN_KUSTOM:
+        pesan_kesalahan.append(f"Aturan rentang '{jenis_aturan}' tidak dikenal.")
+    elif arah_baku == "cost" and jenis_aturan == "range_0_100":
+        pesan_kesalahan.append(
             "Kriteria berarah 'cost' tidak dapat menggunakan rentang 0–100 karena "
             "normalisasi SAW cost (min / nilai) melarang nilai 0. Pilih '1–5' atau '> 0'."
         )
-    return errors
+    return pesan_kesalahan
 
 
-def validate_performance(
-    matrix: np.ndarray | Sequence[Sequence[float]],
+def validasi_kinerja(
+    matriks: np.ndarray | Sequence[Sequence[float]],
     *,
-    alternative_ids: Sequence[str] = ALTERNATIVE_IDS,
-    criteria_ids: Sequence[str] = CRITERIA_IDS,
-    custom_rules: Mapping[str, tuple[str, float | None, float | None]] | None = None,
-    require_positive_columns: Sequence[str] = (),
+    id_alternatif: Sequence[str] = ID_ALTERNATIF,
+    id_kriteria: Sequence[str] = ID_KRITERIA,
+    aturan_kustom: Mapping[str, tuple[str, float | None, float | None]] | None = None,
+    kolom_wajib_positif: Sequence[str] = (),
 ) -> list[str]:
-    """Periksa matriks kinerja 5xn dan kembalikan daftar pesan kesalahan.
-
-    Daftar kosong berarti matriks valid. Setiap pesan menyebut sel atau
-    kriteria yang bermasalah agar pengguna dapat langsung memperbaikinya.
-
-    Aturan yang diterapkan, sesuai ``docs/model-reference.md``:
-
-    - semua sel harus berupa bilangan hingga (finite) dan bernilai nyata;
-    - C1 dan C2 harus lebih besar dari nol karena SAW memakainya sebagai pembagi;
-    - C3 dan C5 berada pada rentang 0-100 dan masing-masing minimal satu nilai
-      positif, sebab nilai nol pada seluruh kolom membuat penyebut SAW nol;
-    - C4, C6, dan C7 berada pada rentang 1-5 dan menerima nilai pecahan;
-    - kriteria kustom (C8+) mengikuti aturan yang diteruskan melalui ``custom_rules``.
-
-    Sel yang tidak hingga (NaN atau tak hingga) dilaporkan lebih dulu dan
-    menggugurkan pemeriksaan rentang, karena membandingkan NaN dengan batas
-    tidak menghasilkan informasi yang berguna. Bila semua sel hingga, seluruh
-    sel yang keluar rentang dilaporkan sekaligus, bukan hanya yang pertama.
-    """
-    expected_rows = len(alternative_ids)
-    expected_columns = len(criteria_ids)
-    expected_shape = (expected_rows, expected_columns)
-    size_message = (
-        f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns} "
+    jumlah_baris = len(id_alternatif)
+    jumlah_kolom = len(id_kriteria)
+    bentuk_seharusnya = (jumlah_baris, jumlah_kolom)
+    pesan_ukuran = (
+        f"Matriks kinerja harus berukuran {jumlah_baris}x{jumlah_kolom} "
         "dengan angka nyata pada setiap sel."
     )
 
-    rules = dict(_CRITERION_RULES)
-    if custom_rules:
-        rules.update(custom_rules)
-    require_positive = _REQUIRE_POSITIVE_COLUMN | frozenset(require_positive_columns)
+    aturan = dict(_ATURAN_KRITERIA)
+    if aturan_kustom:
+        aturan.update(aturan_kustom)
+    wajib_positif = _KOLOM_WAJIB_POSITIF | frozenset(kolom_wajib_positif)
 
-    unknown = [criterion for criterion in criteria_ids if criterion not in rules]
-    if unknown:
+    kriteria_tanpa_aturan = [kriteria for kriteria in id_kriteria if kriteria not in aturan]
+    if kriteria_tanpa_aturan:
         raise ValueError(
-            f"Aturan validasi belum tersedia untuk kriteria: {', '.join(unknown)}."
+            f"Aturan validasi belum tersedia untuk kriteria: {', '.join(kriteria_tanpa_aturan)}."
         )
 
-    # Nilai kompleks akan dibuang bagian imajinernya oleh konversi ke float,
-    # sehingga matriks tidak valid bisa lolos tanpa pesan. Tolak sebelum
-    # konversi agar tidak ada ComplexWarning yang lolos ke pengguna.
     try:
-        original = np.asarray(matrix)
+        bentuk_asli = np.asarray(matriks)
     except (TypeError, ValueError):
-        return [size_message]
-    if original.dtype.kind == "c":
+        return [pesan_ukuran]
+    if bentuk_asli.dtype.kind == "c":
         return [
             "Matriks kinerja harus berisi angka nyata, bukan bilangan kompleks."
         ]
 
-    # ``np.array`` (bukan ``np.asarray``) menyalin dan menurunkan subclass seperti
-    # ``np.matrix`` menjadi ``ndarray`` biasa; tanpa itu ``float(column[i])``
-    # melempar TypeError pada np.matrix dan melanggar kontrak "selalu
-    # mengembalikan daftar pesan".
     try:
-        values = np.array(matrix, dtype=float, copy=True)
+        angka = np.array(matriks, dtype=float, copy=True)
     except (TypeError, ValueError):
-        return [size_message]
+        return [pesan_ukuran]
 
-    if values.shape != expected_shape:
-        if values.ndim != 2:
+    if angka.shape != bentuk_seharusnya:
+        if angka.ndim != 2:
             return [
-                f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns}."
+                f"Matriks kinerja harus berukuran {jumlah_baris}x{jumlah_kolom}."
             ]
         return [
-            f"Matriks kinerja harus berukuran {expected_rows}x{expected_columns}, "
-            f"diterima {values.shape[0]}x{values.shape[1]}."
+            f"Matriks kinerja harus berukuran {jumlah_baris}x{jumlah_kolom}, "
+            f"diterima {angka.shape[0]}x{angka.shape[1]}."
         ]
 
-    non_finite = [
-        f"{alternative_ids[row_index]}, {criteria_ids[column_index]} "
-        "harus berupa angka hingga."
-        for row_index in range(expected_rows)
-        for column_index in range(expected_columns)
-        if not np.isfinite(values[row_index, column_index])
-    ]
-    if non_finite:
-        return non_finite
+    sel_tidak_hingga = np.argwhere(~np.isfinite(angka))
+    if len(sel_tidak_hingga) > 0:
+        return [
+            f"{id_alternatif[indeks_baris]}, {id_kriteria[indeks_kolom]} "
+            "harus berupa angka hingga."
+            for indeks_baris, indeks_kolom in sel_tidak_hingga
+        ]
 
-    errors: list[str] = []
+    pesan_kesalahan: list[str] = []
 
-    for column_index, criterion_id in enumerate(criteria_ids):
-        column = values[:, column_index]
-        kind, low, high = rules[criterion_id]
+    for kode_kriteria, kolom in zip(id_kriteria, angka.T):
+        jenis, batas_bawah, batas_atas = aturan[kode_kriteria]
 
-        if kind == "positive":
-            for row_index, alternative_id in enumerate(alternative_ids):
-                if column[row_index] <= 0.0:
-                    errors.append(
-                        f"{alternative_id}, {criterion_id} harus lebih besar dari 0 "
-                        f"(diterima {_format_number(float(column[row_index]))})."
+        if jenis == "positive":
+            for kode_alternatif, nilai in zip(id_alternatif, kolom):
+                if nilai <= 0.0:
+                    pesan_kesalahan.append(
+                        f"{kode_alternatif}, {kode_kriteria} harus lebih besar dari 0 "
+                        f"(diterima {nilai:g})."
                     )
             continue
 
-        assert low is not None and high is not None
-        for row_index, alternative_id in enumerate(alternative_ids):
-            value = float(column[row_index])
-            if not low <= value <= high:
-                errors.append(
-                    f"{alternative_id}, {criterion_id} harus di antara "
-                    f"{_format_number(low)} dan {_format_number(high)} "
-                    f"(diterima {_format_number(value)})."
+        assert batas_bawah is not None and batas_atas is not None
+        for kode_alternatif, nilai in zip(id_alternatif, kolom):
+            if not batas_bawah <= nilai <= batas_atas:
+                pesan_kesalahan.append(
+                    f"{kode_alternatif}, {kode_kriteria} harus di antara "
+                    f"{batas_bawah:g} dan {batas_atas:g} (diterima {nilai:g})."
                 )
 
-        if criterion_id in require_positive and column.max() <= 0.0:
-            errors.append(
-                f"{criterion_id} harus memiliki minimal satu nilai positif."
+        if kode_kriteria in wajib_positif and kolom.max() <= 0.0:
+            pesan_kesalahan.append(
+                f"{kode_kriteria} harus memiliki minimal satu nilai positif."
             )
 
-    return errors
+    return pesan_kesalahan
 
 
-def reset_performance(
-    csv_path: Path | str = DEFAULT_PERFORMANCE_CSV,
+def reset_kinerja(
+    jalur_csv: Path | str = CSV_KINERJA_BAWAAN,
 ) -> np.ndarray:
-    """Kembalikan salinan bersih matriks kinerja default dari paper.
-
-    Pemanggil menerima array baru setiap kali, sehingga mengubah hasilnya untuk
-    keperluan uji tidak akan merusak data sumber maupun pemanggilan berikutnya.
-    """
-    return load_performance(csv_path)
+    return muat_kinerja(jalur_csv)
 
 
 __all__ = [
-    "ALTERNATIVE_IDS",
-    "CRITERIA_IDS",
-    "CUSTOM_RULE_DEFAULTS",
-    "CUSTOM_RULE_LABELS",
-    "CUSTOM_RULE_SPECS",
-    "DATA_DIR",
-    "DEFAULT_ALTERNATIVES_CSV",
-    "DEFAULT_CRITERIA_CSV",
-    "DEFAULT_PERFORMANCE_CSV",
-    "benefit_mask_from_criteria",
-    "load_alternatives",
-    "load_benefit_mask",
-    "load_criteria",
-    "load_performance",
-    "reset_performance",
-    "rule_spec_for_kind",
-    "validate_custom_criterion_definition",
-    "validate_performance",
+    "ID_ALTERNATIF",
+    "ID_KRITERIA",
+    "NILAI_BAWAAN_ATURAN_KUSTOM",
+    "LABEL_ATURAN_KUSTOM",
+    "SPESIFIKASI_ATURAN_KUSTOM",
+    "DIREKTORI_DATA",
+    "CSV_ALTERNATIF_BAWAAN",
+    "CSV_KRITERIA_BAWAAN",
+    "CSV_KINERJA_BAWAAN",
+    "buat_penanda_manfaat",
+    "muat_alternatif",
+    "muat_penanda_manfaat",
+    "muat_kriteria",
+    "muat_kinerja",
+    "reset_kinerja",
+    "ambil_spesifikasi_aturan",
+    "validasi_definisi_kriteria_kustom",
+    "validasi_kinerja",
 ]

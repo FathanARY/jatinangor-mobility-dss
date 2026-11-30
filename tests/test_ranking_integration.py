@@ -1,77 +1,74 @@
 import csv
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from prototype.ahp import calculate_ahp
-from prototype.ranking import rank_scores, saw_scores, topsis_scores
-from prototype.scenarios import SCENARIO_IDS, active_weights
+from prototype.ahp import hitung_ahp
+from prototype.ranking import skor_saw, skor_topsis, urutkan_skor
+from prototype.scenarios import bobot_aktif
 
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = ROOT / "data"
-FIXTURE_PATH = ROOT / "tests" / "fixtures" / "expected_rankings.csv"
+DIREKTORI_PROYEK = Path(__file__).resolve().parents[1]
+DIREKTORI_DATA = DIREKTORI_PROYEK / "data"
+CSV_PERINGKAT_ACUAN = DIREKTORI_PROYEK / "tests" / "fixtures" / "expected_rankings.csv"
 
 
-def load_project_inputs():
-    performance = pd.read_csv(DATA_DIR / "performance.csv")
-    criteria = pd.read_csv(DATA_DIR / "criteria.csv")
+def muat_masukan_proyek():
+    kinerja = pd.read_csv(DIREKTORI_DATA / "performance.csv")
+    kriteria = pd.read_csv(DIREKTORI_DATA / "criteria.csv")
 
-    alternative_ids = [f"A{i}" for i in range(1, 6)]
-    criterion_ids = [f"C{i}" for i in range(1, 8)]
+    id_alternatif = [f"A{nomor}" for nomor in range(1, 6)]
+    id_kriteria = [f"C{nomor}" for nomor in range(1, 8)]
 
-    performance = performance.set_index("alternative").loc[alternative_ids]
-    criteria = criteria.set_index("criterion").loc[criterion_ids]
+    kinerja = kinerja.set_index("alternative").loc[id_alternatif]
+    kriteria = kriteria.set_index("criterion").loc[id_kriteria]
 
-    matrix = performance[criterion_ids].to_numpy(dtype=float)
-    benefit_mask = criteria["direction"].eq("benefit").to_numpy(dtype=bool)
+    matriks = kinerja[id_kriteria].to_numpy(dtype=float)
+    penanda_manfaat = kriteria["direction"].eq("benefit").to_numpy(dtype=bool)
 
-    ahp_result = calculate_ahp(DATA_DIR / "ahp_pairwise.csv")
-    return matrix, benefit_mask, ahp_result.weights
+    hasil_ahp = hitung_ahp(DIREKTORI_DATA / "ahp_pairwise.csv")
+    return matriks, penanda_manfaat, hasil_ahp.bobot
 
 
-def test_all_fixture_scores_and_ranks_match():
-    matrix, benefit_mask, baseline_weights = load_project_inputs()
+def test_semua_skor_dan_peringkat_sesuai_acuan():
+    matriks, penanda_manfaat, bobot_dasar = muat_masukan_proyek()
 
-    with FIXTURE_PATH.open(encoding="utf-8", newline="") as handle:
-        fixture_rows = list(csv.DictReader(handle))
+    with CSV_PERINGKAT_ACUAN.open(encoding="utf-8", newline="") as berkas:
+        baris_acuan = list(csv.DictReader(berkas))
 
-    assert len(fixture_rows) == 25
+    assert len(baris_acuan) == 25
 
-    for row in fixture_rows:
-        method = row["method"]
-        scenario = row["scenario"]
-        alternative = row["alternative"]
-        expected_score = float(row["score"])
-        expected_rank = int(row["rank"])
+    for baris in baris_acuan:
+        metode = baris["method"]
+        skenario = baris["scenario"]
+        alternatif = baris["alternative"]
+        skor_acuan = float(baris["score"])
+        peringkat_acuan = int(baris["rank"])
 
-        weights = active_weights(scenario, baseline_weights)
+        bobot = bobot_aktif(skenario, bobot_dasar)
 
-        if method == "TOPSIS":
-            scores = topsis_scores(matrix, weights, benefit_mask)
-        elif method == "SAW":
-            assert scenario == "S0"
-            scores = saw_scores(matrix, weights, benefit_mask)
+        if metode == "TOPSIS":
+            skor = skor_topsis(matriks, bobot, penanda_manfaat)
+        elif metode == "SAW":
+            assert skenario == "S0"
+            skor = skor_saw(matriks, bobot, penanda_manfaat)
         else:
-            raise AssertionError(f"Metode tidak dikenal: {method}")
+            raise AssertionError(f"Metode tidak dikenal: {metode}")
 
-        result = rank_scores(scores)[alternative]
+        hasil = urutkan_skor(skor)[alternatif]
 
-        # Fixture menyimpan skor hingga empat angka desimal.
-        assert round(result["score"], 4) == round(expected_score, 4)
-        assert result["rank"] == expected_rank
+        assert round(hasil["score"], 4) == round(skor_acuan, 4)
+        assert hasil["rank"] == peringkat_acuan
 
 
-def test_s1_a5_c6_sensitivity_case():
-    matrix, benefit_mask, baseline_weights = load_project_inputs()
-    changed_matrix = matrix.copy()
+def test_sensitivitas_a5_c6_di_s1():
+    matriks, penanda_manfaat, bobot_dasar = muat_masukan_proyek()
+    matriks_edit = matriks.copy()
 
-    # Kasus sensitivitas yang ditetapkan pada rencana kerja Role 3.
-    changed_matrix[4, 5] = 1.0
+    matriks_edit[4, 5] = 1.0
 
-    weights = active_weights("S1", baseline_weights)
-    result = rank_scores(topsis_scores(changed_matrix, weights, benefit_mask))
+    bobot = bobot_aktif("S1", bobot_dasar)
+    hasil = urutkan_skor(skor_topsis(matriks_edit, bobot, penanda_manfaat))
 
-    assert result["A5"]["score"] == 1.0
-    assert result["A5"]["rank"] == 1
+    assert hasil["A5"]["score"] == 1.0
+    assert hasil["A5"]["rank"] == 1

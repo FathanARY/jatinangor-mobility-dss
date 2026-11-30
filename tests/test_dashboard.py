@@ -7,189 +7,189 @@ from types import SimpleNamespace
 
 import numpy as np
 
-import prototype.dashboard as dashboard_module
+import prototype.dashboard as modul_dasbor
 from prototype.dashboard import (
-    MethodRanking,
-    _normalize_method_output,
-    build_comparison_chart_rows,
-    build_dashboard_snapshot,
-    build_editor_rows,
-    extract_matrix_from_rows,
-    format_ranking_rows,
-    format_top_banner,
-    format_weight_rows,
-    is_matrix_modified,
-    load_fixture_rankings,
-    load_reference_data,
-    resolve_scenario_note,
+    HasilPeringkat,
+    _normalkan_hasil_metode,
+    susun_baris_grafik_pembanding,
+    susun_ringkasan_dasbor,
+    susun_baris_editor,
+    ambil_matriks_dari_baris,
+    format_baris_peringkat,
+    format_ringkasan_pemenang,
+    format_baris_bobot,
+    matriks_berubah,
+    muat_acuan_peringkat,
+    muat_data_acuan,
+    ambil_catatan_skenario,
 )
-from prototype.data import ALTERNATIVE_IDS, reset_performance, validate_performance
+from prototype.data import ID_ALTERNATIF, reset_kinerja, validasi_kinerja
 
 
-def test_module_does_not_import_streamlit() -> None:
+def test_modul_tanpa_impor_streamlit() -> None:
     assert "streamlit" not in sys.modules
 
-    source = Path(__file__).resolve().parents[1] / "prototype" / "dashboard.py"
-    tree = ast.parse(source.read_text(encoding="utf-8"))
-    imported_modules: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported_modules.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            imported_modules.add(node.module.split(".")[0])
+    sumber = Path(__file__).resolve().parents[1] / "prototype" / "dashboard.py"
+    pohon_sintaks = ast.parse(sumber.read_text(encoding="utf-8"))
+    modul_terimpor: set[str] = set()
+    for simpul in ast.walk(pohon_sintaks):
+        if isinstance(simpul, ast.Import):
+            modul_terimpor.update(alias.name.split(".")[0] for alias in simpul.names)
+        elif isinstance(simpul, ast.ImportFrom) and simpul.module:
+            modul_terimpor.add(simpul.module.split(".")[0])
 
-    assert "streamlit" not in imported_modules
-
-
-def test_build_and_extract_editor_rows_round_trip() -> None:
-    alternatives, _, _, paper_matrix = load_reference_data()
-    rows = build_editor_rows(paper_matrix, alternatives)
-
-    assert len(rows) == 5
-    assert [row["Alternatif"] for row in rows] == list(ALTERNATIVE_IDS)
-
-    extracted = extract_matrix_from_rows(rows)
-    assert extracted.shape == (5, 7)
-    assert extracted.dtype == float
-    assert np.array_equal(extracted, paper_matrix)
+    assert "streamlit" not in modul_terimpor
 
 
-def test_extract_matrix_maps_empty_cells_to_nan_for_cell_validation() -> None:
-    alternatives, _, _, paper_matrix = load_reference_data()
-    rows = build_editor_rows(paper_matrix, alternatives)
-    rows[1]["C4"] = None
-    rows[3]["C2"] = ""
+def test_baris_editor_kembali_ke_matriks() -> None:
+    alternatif, _, _, matriks_paper = muat_data_acuan()
+    baris = susun_baris_editor(matriks_paper, alternatif)
 
-    extracted = extract_matrix_from_rows(rows)
-    errors = validate_performance(extracted)
+    assert len(baris) == 5
+    assert [entri_baris["Alternatif"] for entri_baris in baris] == list(ID_ALTERNATIF)
 
-    assert "A2, C4 harus berupa angka hingga." in errors
-    assert "A4, C2 harus berupa angka hingga." in errors
-
-
-def test_is_matrix_modified_detects_edits_and_reset() -> None:
-    paper = reset_performance()
-    assert is_matrix_modified(paper, baseline_matrix=paper) is False
-
-    edited = paper.copy()
-    edited[4, 5] = 1.0
-    assert is_matrix_modified(edited, baseline_matrix=paper) is True
-
-    invalid = paper.copy()
-    invalid[0, 0] = np.nan
-    assert is_matrix_modified(invalid, baseline_matrix=paper) is True
-
-    assert is_matrix_modified(reset_performance(), baseline_matrix=paper) is False
+    matriks_hasil = ambil_matriks_dari_baris(baris)
+    assert matriks_hasil.shape == (5, 7)
+    assert matriks_hasil.dtype == float
+    assert np.array_equal(matriks_hasil, matriks_paper)
 
 
-def test_snapshot_stub_mode_for_s0_and_s1(monkeypatch) -> None:
-    # Mode stub = modul opsional (scenarios, ranking) belum ada. Disimulasikan
-    # agar tes tidak bergantung pada ada/tidaknya file di repo.
-    monkeypatch.setattr(dashboard_module, "_try_import", lambda module_name: None)
-    _, _, benefit_mask, paper_matrix = load_reference_data()
+def test_sel_kosong_menjadi_nan() -> None:
+    alternatif, _, _, matriks_paper = muat_data_acuan()
+    baris = susun_baris_editor(matriks_paper, alternatif)
+    baris[1]["C4"] = None
+    baris[3]["C2"] = ""
 
-    snap_s0 = build_dashboard_snapshot(
-        paper_matrix,
+    matriks_hasil = ambil_matriks_dari_baris(baris)
+    kesalahan = validasi_kinerja(matriks_hasil)
+
+    assert "A2, C4 harus berupa angka hingga." in kesalahan
+    assert "A4, C2 harus berupa angka hingga." in kesalahan
+
+
+def test_deteksi_edit_dan_reset_matriks() -> None:
+    matriks_paper = reset_kinerja()
+    assert matriks_berubah(matriks_paper, matriks_dasar=matriks_paper) is False
+
+    matriks_edit = matriks_paper.copy()
+    matriks_edit[4, 5] = 1.0
+    assert matriks_berubah(matriks_edit, matriks_dasar=matriks_paper) is True
+
+    matriks_tidak_valid = matriks_paper.copy()
+    matriks_tidak_valid[0, 0] = np.nan
+    assert matriks_berubah(matriks_tidak_valid, matriks_dasar=matriks_paper) is True
+
+    assert matriks_berubah(reset_kinerja(), matriks_dasar=matriks_paper) is False
+
+
+def test_ringkasan_cadangan_s0_dan_s1(monkeypatch) -> None:
+
+
+    monkeypatch.setattr(modul_dasbor, "_coba_impor", lambda nama_modul: None)
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+
+    ringkasan_s0 = susun_ringkasan_dasbor(
+        matriks_paper,
         "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
-    assert f"{snap_s0.baseline_cr:.8f}" == "0.00586460"
-    assert snap_s0.scenarios_available is False
-    assert snap_s0.weights_is_stub is False
-    assert snap_s0.ranking_is_stub is True
-    assert snap_s0.validation_errors == []
-    assert snap_s0.topsis is not None
-    assert snap_s0.topsis.top_ids == ("A5",)
-    assert f"{snap_s0.topsis.scores[4]:.4f}" == "0.8665"
-    assert snap_s0.saw is not None
-    assert f"{snap_s0.saw.scores[4]:.4f}" == "0.9639"
+    assert f"{ringkasan_s0.cr_dasar:.8f}" == "0.00586460"
+    assert ringkasan_s0.skenario_tersedia is False
+    assert ringkasan_s0.bobot_cadangan is False
+    assert ringkasan_s0.peringkat_cadangan is True
+    assert ringkasan_s0.kesalahan_validasi == []
+    assert ringkasan_s0.topsis is not None
+    assert ringkasan_s0.topsis.id_pemenang == ("A5",)
+    assert f"{ringkasan_s0.topsis.skor[4]:.4f}" == "0.8665"
+    assert ringkasan_s0.saw is not None
+    assert f"{ringkasan_s0.saw.skor[4]:.4f}" == "0.9639"
 
-    snap_s1 = build_dashboard_snapshot(
-        paper_matrix,
+    ringkasan_s1 = susun_ringkasan_dasbor(
+        matriks_paper,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
-    assert snap_s1.weights_is_stub is True
-    assert snap_s1.ranking_is_stub is True
-    assert snap_s1.topsis is not None
-    assert snap_s1.topsis.top_ids == ("A2",)
-    assert f"{snap_s1.topsis.scores[1]:.4f}" == "0.6138"
-    assert snap_s1.saw is None
+    assert ringkasan_s1.bobot_cadangan is True
+    assert ringkasan_s1.peringkat_cadangan is True
+    assert ringkasan_s1.topsis is not None
+    assert ringkasan_s1.topsis.id_pemenang == ("A2",)
+    assert f"{ringkasan_s1.topsis.skor[1]:.4f}" == "0.6138"
+    assert ringkasan_s1.saw is None
 
 
-def test_snapshot_uses_real_scenarios_module_when_present() -> None:
-    from prototype import scenarios
+def test_ringkasan_memakai_modul_skenario_asli() -> None:
+    from prototype import scenarios as skenario
 
-    _, _, benefit_mask, paper_matrix = load_reference_data()
-    snap = build_dashboard_snapshot(
-        paper_matrix,
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    ringkasan = susun_ringkasan_dasbor(
+        matriks_paper,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
 
-    assert snap.scenarios_available is True
-    assert snap.weights_is_stub is False
-    assert snap.scenario_ids == scenarios.SCENARIO_IDS
-    assert snap.scenario_labels == scenarios.SCENARIO_LABELS
+    assert ringkasan.skenario_tersedia is True
+    assert ringkasan.bobot_cadangan is False
+    assert ringkasan.id_daftar_skenario == skenario.ID_SKENARIO
+    assert ringkasan.label_skenario == skenario.LABEL_SKENARIO
     assert np.array_equal(
-        snap.active_weights,
-        scenarios.active_weights("S1", snap.baseline_weights),
+        ringkasan.bobot_aktif,
+        skenario.bobot_aktif("S1", ringkasan.bobot_dasar),
     )
-    assert abs(float(snap.active_weights.sum()) - 1.0) < 1e-12
+    assert abs(float(ringkasan.bobot_aktif.sum()) - 1.0) < 1e-12
 
 
-def test_invalid_matrix_hides_results_and_preserves_errors() -> None:
-    _, _, benefit_mask, paper_matrix = load_reference_data()
-    invalid = paper_matrix.copy()
-    invalid[1, 3] = 7.0
-    invalid[2, 2] = -5.0
+def test_matriks_tidak_valid_menyembunyikan_hasil() -> None:
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    matriks_tidak_valid = matriks_paper.copy()
+    matriks_tidak_valid[1, 3] = 7.0
+    matriks_tidak_valid[2, 2] = -5.0
 
-    snap = build_dashboard_snapshot(
-        invalid,
+    ringkasan = susun_ringkasan_dasbor(
+        matriks_tidak_valid,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
 
-    assert snap.is_modified is True
-    assert "A2, C4 harus di antara 1 dan 5 (diterima 7)." in snap.validation_errors
-    assert "A3, C3 harus di antara 0 dan 100 (diterima -5)." in snap.validation_errors
-    assert snap.topsis is None
-    assert snap.saw is None
-    assert snap.s0_topsis is None
+    assert ringkasan.matriks_diubah is True
+    assert "A2, C4 harus di antara 1 dan 5 (diterima 7)." in ringkasan.kesalahan_validasi
+    assert "A3, C3 harus di antara 0 dan 100 (diterima -5)." in ringkasan.kesalahan_validasi
+    assert ringkasan.topsis is None
+    assert ringkasan.saw is None
+    assert ringkasan.topsis_s0 is None
 
 
-def test_real_contract_integration_and_displayed_matrix_isolation() -> None:
-    alternatives, criteria, benefit_mask, paper_matrix = load_reference_data()
-    edited = paper_matrix.copy()
-    edited[4, 5] = 1.0
+def test_integrasi_kontrak_memakai_matriks_tampil() -> None:
+    alternatif, kriteria, penanda_manfaat, matriks_paper = muat_data_acuan()
+    matriks_edit = matriks_paper.copy()
+    matriks_edit[4, 5] = 1.0
 
-    recorded_calls: list[tuple[np.ndarray, np.ndarray]] = []
+    panggilan_tercatat: list[tuple[np.ndarray, np.ndarray]] = []
 
-    def fake_active_weights(scenario_id: str, baseline: np.ndarray) -> np.ndarray:
-        if scenario_id == "S0":
-            return baseline
+    def bobot_aktif_simulasi(id_skenario: str, bobot_dasar: np.ndarray) -> np.ndarray:
+        if id_skenario == "S0":
+            return bobot_dasar
         return np.array([0.1, 0.1, 0.1, 0.1, 0.1, 0.45, 0.05], dtype=float)
 
-    def fake_evaluate(
-        matrix: np.ndarray,
-        weights: np.ndarray,
-        mask: np.ndarray,
+    def evaluasi_simulasi(
+        matriks: np.ndarray,
+        bobot: np.ndarray,
+        penanda_manfaat: np.ndarray,
     ) -> dict[str, dict[str, object]]:
-        assert mask.dtype == bool
-        recorded_calls.append((matrix.copy(), weights.copy()))
-        if float(weights[5]) > 0.2:
+        assert penanda_manfaat.dtype == bool
+        panggilan_tercatat.append((matriks.copy(), bobot.copy()))
+        if float(bobot[5]) > 0.2:
             return {
                 "TOPSIS": {
                     "scores": np.array([0.41234, 0.51234, 0.31234, 0.40001, 0.98766]),
                     "ranks": np.array([3, 2, 5, 4, 1]),
                 },
                 "SAW": {
-                    "scores": {aid: 0.5 + 0.1 * idx for idx, aid in enumerate(ALTERNATIVE_IDS)},
-                    "ranks": {aid: 5 - idx for idx, aid in enumerate(ALTERNATIVE_IDS)},
+                    "scores": {id_paket: 0.5 + 0.1 * indeks for indeks, id_paket in enumerate(ID_ALTERNATIF)},
+                    "ranks": {id_paket: 5 - indeks for indeks, id_paket in enumerate(ID_ALTERNATIF)},
                 },
             }
         return {
@@ -203,7 +203,7 @@ def test_real_contract_integration_and_displayed_matrix_isolation() -> None:
             },
         }
 
-    fake_scenarios = SimpleNamespace(
+    modul_skenario_simulasi = SimpleNamespace(
         SCENARIO_IDS=("S0", "S1", "S2", "S3"),
         SCENARIO_LABELS={
             "S0": "S0 · Dasar",
@@ -211,192 +211,192 @@ def test_real_contract_integration_and_displayed_matrix_isolation() -> None:
             "S2": "S2 · Kelancaran arus",
             "S3": "S3 · Pejalan kaki",
         },
-        active_weights=fake_active_weights,
+        active_weights=bobot_aktif_simulasi,
     )
-    fake_ranking = SimpleNamespace(evaluate=fake_evaluate)
+    modul_peringkat_simulasi = SimpleNamespace(evaluate=evaluasi_simulasi)
 
-    snap = build_dashboard_snapshot(
-        edited,
+    ringkasan = susun_ringkasan_dasbor(
+        matriks_edit,
         "S1",
-        benefit_mask,
-        paper_matrix=paper_matrix,
-        scenarios_module=fake_scenarios,
-        ranking_module=fake_ranking,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
+        modul_skenario=modul_skenario_simulasi,
+        modul_peringkat=modul_peringkat_simulasi,
     )
 
-    assert snap.scenarios_available is True
-    assert snap.weights_is_stub is False
-    assert snap.ranking_is_stub is False
-    assert snap.is_modified is True
-    # Baik S1 maupun S0 untuk grafik dihitung pada matriks yang sedang tampil (edited)
-    assert len(recorded_calls) == 2
-    assert np.array_equal(recorded_calls[0][0], edited)
-    assert np.array_equal(recorded_calls[1][0], edited)
+    assert ringkasan.skenario_tersedia is True
+    assert ringkasan.bobot_cadangan is False
+    assert ringkasan.peringkat_cadangan is False
+    assert ringkasan.matriks_diubah is True
 
-    # Presisi penuh terjaga pada snapshot, 4 desimal hanya pada pemformatan
-    assert snap.topsis is not None
-    assert snap.topsis.scores[4] == 0.98766
-    weight_rows = format_weight_rows(criteria, snap.baseline_weights, snap.active_weights)
-    assert weight_rows[5]["Bobot Aktif"] == "0.4500"
-    ranking_rows = format_ranking_rows(
-        snap.topsis, alternatives, score_label="Skor TOPSIS"
+    assert len(panggilan_tercatat) == 2
+    assert np.array_equal(panggilan_tercatat[0][0], matriks_edit)
+    assert np.array_equal(panggilan_tercatat[1][0], matriks_edit)
+
+
+    assert ringkasan.topsis is not None
+    assert ringkasan.topsis.skor[4] == 0.98766
+    baris_bobot = format_baris_bobot(kriteria, ringkasan.bobot_dasar, ringkasan.bobot_aktif)
+    assert baris_bobot[5]["Bobot Aktif"] == "0.4500"
+    baris_peringkat = format_baris_peringkat(
+        ringkasan.topsis, alternatif, label_skor="Skor TOPSIS"
     )
-    assert ranking_rows[0]["Alternatif"] == "A5"
-    assert ranking_rows[0]["Skor TOPSIS"] == "0.9877"
+    assert baris_peringkat[0]["Alternatif"] == "A5"
+    assert baris_peringkat[0]["Skor TOPSIS"] == "0.9877"
 
-    assert snap.s0_topsis is not None
-    chart_rows, chart_series = build_comparison_chart_rows(
-        snap.s0_topsis, snap.topsis, "S1", snap.scenario_labels
+    assert ringkasan.topsis_s0 is not None
+    baris_grafik, seri_grafik = susun_baris_grafik_pembanding(
+        ringkasan.topsis_s0, ringkasan.topsis, "S1", ringkasan.label_skenario
     )
-    assert chart_series == ["S0 · Dasar", "S1 · Biaya"]
-    assert chart_rows[4]["S0 · Dasar"] == 0.9111
-    assert chart_rows[4]["S1 · Biaya"] == 0.9877
+    assert seri_grafik == ["S0 · Dasar", "S1 · Biaya"]
+    assert baris_grafik[4]["S0 · Dasar"] == 0.9111
+    assert baris_grafik[4]["S1 · Biaya"] == 0.9877
 
 
-def test_tied_rank_one_banner_and_table_markers() -> None:
-    alternatives, _, _, _ = load_reference_data()
-    tied = MethodRanking(
-        method="TOPSIS",
-        scores=np.array([0.85004, 0.70, 0.60, 0.50, 0.85004]),
-        ranks=np.array([1, 2, 3, 4, 1]),
-        top_ids=("A1", "A5"),
+def test_ringkasan_dan_tabel_peringkat_pertama_seri() -> None:
+    alternatif, _, _, _ = muat_data_acuan()
+    hasil_seri = HasilPeringkat(
+        metode="TOPSIS",
+        skor=np.array([0.85004, 0.70, 0.60, 0.50, 0.85004]),
+        peringkat=np.array([1, 2, 3, 4, 1]),
+        id_pemenang=("A1", "A5"),
     )
 
-    is_tie, banner = format_top_banner(tied, alternatives)
-    assert is_tie is True
-    assert "seri" in banner.lower()
-    assert "A1" in banner and "A5" in banner
-    assert "0.8500" in banner
+    seri, ringkasan = format_ringkasan_pemenang(hasil_seri, alternatif)
+    assert seri is True
+    assert "seri" in ringkasan.lower()
+    assert "A1" in ringkasan and "A5" in ringkasan
+    assert "0.8500" in ringkasan
 
-    rows = format_ranking_rows(tied, alternatives, score_label="Skor TOPSIS")
-    assert rows[0]["Alternatif"] == "A1"
-    assert rows[0]["Status"] == "Peringkat 1 (seri)"
-    assert rows[1]["Alternatif"] == "A5"
-    assert rows[1]["Status"] == "Peringkat 1 (seri)"
+    baris = format_baris_peringkat(hasil_seri, alternatif, label_skor="Skor TOPSIS")
+    assert baris[0]["Alternatif"] == "A1"
+    assert baris[0]["Status"] == "Peringkat 1 (seri)"
+    assert baris[1]["Alternatif"] == "A5"
+    assert baris[1]["Status"] == "Peringkat 1 (seri)"
 
 
-def test_comparison_chart_rows_for_s0_only_includes_s0_series() -> None:
-    s0 = MethodRanking(
-        method="TOPSIS",
-        scores=np.array([0.2314, 0.5911, 0.2532, 0.4585, 0.8665]),
-        ranks=np.array([5, 2, 4, 3, 1]),
-        top_ids=("A5",),
+def test_grafik_s0_memuat_satu_seri() -> None:
+    s0 = HasilPeringkat(
+        metode="TOPSIS",
+        skor=np.array([0.2314, 0.5911, 0.2532, 0.4585, 0.8665]),
+        peringkat=np.array([5, 2, 4, 3, 1]),
+        id_pemenang=("A5",),
     )
-    rows, series = build_comparison_chart_rows(
+    baris, seri_grafik = susun_baris_grafik_pembanding(
         s0, s0, "S0", {"S0": "S0 · Dasar", "S1": "S1 · Biaya"}
     )
-    assert series == ["S0 · Dasar"]
-    assert len(rows) == 5
-    assert list(rows[0].keys()) == ["Alternatif", "S0 · Dasar"]
+    assert seri_grafik == ["S0 · Dasar"]
+    assert len(baris) == 5
+    assert list(baris[0].keys()) == ["Alternatif", "S0 · Dasar"]
 
 
-def test_normalize_method_output_handles_rank_scores_nested_mapping() -> None:
-    from prototype.ranking import rank_scores
+def test_normalisasi_hasil_peringkat_berbentuk_kamus() -> None:
+    from prototype.ranking import urutkan_skor
 
-    scores = np.array([0.2, 0.9, 0.4, 0.7, 0.1], dtype=float)
-    ranked = rank_scores(scores)
+    skor = np.array([0.2, 0.9, 0.4, 0.7, 0.1], dtype=float)
+    peringkat_per_id = urutkan_skor(skor)
 
-    from_split = _normalize_method_output("TOPSIS", {"scores": scores, "ranks": ranked})
-    assert np.array_equal(from_split.scores, scores)
-    assert from_split.ranks.tolist() == [4, 1, 3, 2, 5]
-    assert from_split.top_ids == ("A2",)
+    hasil_terpisah = _normalkan_hasil_metode("TOPSIS", {"scores": skor, "ranks": peringkat_per_id})
+    assert np.array_equal(hasil_terpisah.skor, skor)
+    assert hasil_terpisah.peringkat.tolist() == [4, 1, 3, 2, 5]
+    assert hasil_terpisah.id_pemenang == ("A2",)
 
-    from_direct = _normalize_method_output("TOPSIS", ranked)
-    assert np.array_equal(from_direct.scores, scores)
-    assert from_direct.ranks.tolist() == [4, 1, 3, 2, 5]
-    assert from_direct.top_ids == ("A2",)
-
-
-def test_resolve_scenario_note_uses_real_module_and_fallback(monkeypatch) -> None:
-    from prototype import scenarios
-
-    assert resolve_scenario_note("S1") == scenarios.scenario_note("S1")
-
-    monkeypatch.setattr(dashboard_module, "_try_import", lambda _name: None)
-    assert resolve_scenario_note("S1") == dashboard_module.SCENARIO_FOCUS_NOTES["S1"]
+    hasil_langsung = _normalkan_hasil_metode("TOPSIS", peringkat_per_id)
+    assert np.array_equal(hasil_langsung.skor, skor)
+    assert hasil_langsung.peringkat.tolist() == [4, 1, 3, 2, 5]
+    assert hasil_langsung.id_pemenang == ("A2",)
 
 
-def test_snapshot_live_matches_expected_rankings_fixture() -> None:
-    _, _, benefit_mask, paper_matrix = load_reference_data()
-    expected = load_fixture_rankings()
+def test_catatan_skenario_asli_dan_cadangan(monkeypatch) -> None:
+    from prototype import scenarios as skenario
 
-    for scenario_id in ("S0", "S1", "S2", "S3"):
-        snap = build_dashboard_snapshot(
-            paper_matrix,
-            scenario_id,
-            benefit_mask,
-            paper_matrix=paper_matrix,
+    assert ambil_catatan_skenario("S1") == skenario.catatan_skenario("S1")
+
+    monkeypatch.setattr(modul_dasbor, "_coba_impor", lambda _nama: None)
+    assert ambil_catatan_skenario("S1") == modul_dasbor.CATATAN_FOKUS_SKENARIO["S1"]
+
+
+def test_ringkasan_cocok_dengan_data_acuan() -> None:
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    acuan = muat_acuan_peringkat()
+
+    for id_skenario in ("S0", "S1", "S2", "S3"):
+        ringkasan = susun_ringkasan_dasbor(
+            matriks_paper,
+            id_skenario,
+            penanda_manfaat,
+            matriks_paper=matriks_paper,
         )
-        assert snap.scenarios_available is True
-        assert snap.weights_is_stub is False
-        assert snap.ranking_is_stub is False
-        assert snap.validation_errors == []
-        assert snap.topsis is not None
-        assert snap.saw is not None
+        assert ringkasan.skenario_tersedia is True
+        assert ringkasan.bobot_cadangan is False
+        assert ringkasan.peringkat_cadangan is False
+        assert ringkasan.kesalahan_validasi == []
+        assert ringkasan.topsis is not None
+        assert ringkasan.saw is not None
 
-        expected_topsis = expected[("TOPSIS", scenario_id)]
-        assert snap.topsis.ranks.tolist() == expected_topsis.ranks.tolist()
-        for idx in range(len(ALTERNATIVE_IDS)):
-            assert f"{snap.topsis.scores[idx]:.4f}" == f"{expected_topsis.scores[idx]:.4f}"
+        acuan_topsis = acuan[("TOPSIS", id_skenario)]
+        assert ringkasan.topsis.peringkat.tolist() == acuan_topsis.peringkat.tolist()
+        for indeks in range(len(ID_ALTERNATIF)):
+            assert f"{ringkasan.topsis.skor[indeks]:.4f}" == f"{acuan_topsis.skor[indeks]:.4f}"
 
-        if ("SAW", scenario_id) in expected:
-            expected_saw = expected[("SAW", scenario_id)]
-            assert snap.saw.ranks.tolist() == expected_saw.ranks.tolist()
-            for idx in range(len(ALTERNATIVE_IDS)):
-                assert f"{snap.saw.scores[idx]:.4f}" == f"{expected_saw.scores[idx]:.4f}"
+        if ("SAW", id_skenario) in acuan:
+            acuan_saw = acuan[("SAW", id_skenario)]
+            assert ringkasan.saw.peringkat.tolist() == acuan_saw.peringkat.tolist()
+            for indeks in range(len(ID_ALTERNATIF)):
+                assert f"{ringkasan.saw.skor[indeks]:.4f}" == f"{acuan_saw.skor[indeks]:.4f}"
 
 
-def test_snapshot_live_s1_a5_c6_sensitivity_and_chart_matrix_isolation() -> None:
-    _, _, benefit_mask, paper_matrix = load_reference_data()
-    edited = paper_matrix.copy()
-    edited[4, 5] = 1.0
+def test_ringkasan_sensitivitas_edit_c6_a5_di_s1() -> None:
+    _, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    matriks_edit = matriks_paper.copy()
+    matriks_edit[4, 5] = 1.0
 
-    snap_paper_s0 = build_dashboard_snapshot(
-        paper_matrix, "S0", benefit_mask, paper_matrix=paper_matrix
+    ringkasan_paper_s0 = susun_ringkasan_dasbor(
+        matriks_paper, "S0", penanda_manfaat, matriks_paper=matriks_paper
     )
-    snap_edited_s1 = build_dashboard_snapshot(
-        edited, "S1", benefit_mask, paper_matrix=paper_matrix
+    ringkasan_edit_s1 = susun_ringkasan_dasbor(
+        matriks_edit, "S1", penanda_manfaat, matriks_paper=matriks_paper
     )
 
-    assert snap_edited_s1.is_modified is True
-    assert snap_edited_s1.topsis is not None
-    assert snap_edited_s1.s0_topsis is not None
-    assert snap_edited_s1.topsis.top_ids == ("A5",)
-    assert f"{snap_edited_s1.topsis.scores[4]:.4f}" == "1.0000"
-    assert snap_paper_s0.topsis is not None
-    assert snap_edited_s1.s0_topsis.scores[4] != snap_paper_s0.topsis.scores[4]
+    assert ringkasan_edit_s1.matriks_diubah is True
+    assert ringkasan_edit_s1.topsis is not None
+    assert ringkasan_edit_s1.topsis_s0 is not None
+    assert ringkasan_edit_s1.topsis.id_pemenang == ("A5",)
+    assert f"{ringkasan_edit_s1.topsis.skor[4]:.4f}" == "1.0000"
+    assert ringkasan_paper_s0.topsis is not None
+    assert ringkasan_edit_s1.topsis_s0.skor[4] != ringkasan_paper_s0.topsis.skor[4]
 
-    chart_rows, chart_series = build_comparison_chart_rows(
-        snap_edited_s1.s0_topsis,
-        snap_edited_s1.topsis,
+    baris_grafik, seri_grafik = susun_baris_grafik_pembanding(
+        ringkasan_edit_s1.topsis_s0,
+        ringkasan_edit_s1.topsis,
         "S1",
-        snap_edited_s1.scenario_labels,
+        ringkasan_edit_s1.label_skenario,
     )
-    assert chart_series == ["S0 · Dasar", "S1 · Biaya"]
-    assert chart_rows[4]["S0 · Dasar"] == round(float(snap_edited_s1.s0_topsis.scores[4]), 4)
-    assert chart_rows[4]["S1 · Biaya"] == 1.0
+    assert seri_grafik == ["S0 · Dasar", "S1 · Biaya"]
+    assert baris_grafik[4]["S0 · Dasar"] == round(float(ringkasan_edit_s1.topsis_s0.skor[4]), 4)
+    assert baris_grafik[4]["S1 · Biaya"] == 1.0
 
 
-def test_snapshot_live_identical_rows_produce_tied_rank_one() -> None:
-    alternatives, _, benefit_mask, paper_matrix = load_reference_data()
-    identical = np.tile(paper_matrix[0], (5, 1))
+def test_baris_identik_seri_di_peringkat_pertama() -> None:
+    alternatif, _, penanda_manfaat, matriks_paper = muat_data_acuan()
+    matriks_identik = np.tile(matriks_paper[0], (5, 1))
 
-    snap = build_dashboard_snapshot(
-        identical,
+    ringkasan = susun_ringkasan_dasbor(
+        matriks_identik,
         "S0",
-        benefit_mask,
-        paper_matrix=paper_matrix,
+        penanda_manfaat,
+        matriks_paper=matriks_paper,
     )
-    assert snap.validation_errors == []
-    assert snap.topsis is not None
-    assert snap.saw is not None
-    assert snap.topsis.top_ids == ALTERNATIVE_IDS
-    assert snap.saw.top_ids == ALTERNATIVE_IDS
+    assert ringkasan.kesalahan_validasi == []
+    assert ringkasan.topsis is not None
+    assert ringkasan.saw is not None
+    assert ringkasan.topsis.id_pemenang == ID_ALTERNATIF
+    assert ringkasan.saw.id_pemenang == ID_ALTERNATIF
 
-    is_tie, banner = format_top_banner(snap.topsis, alternatives)
-    assert is_tie is True
-    assert "Peringkat 1 bersama (seri)" in banner
-    assert "0.5000" in banner
+    seri, teks_pemenang = format_ringkasan_pemenang(ringkasan.topsis, alternatif)
+    assert seri is True
+    assert "Peringkat 1 bersama (seri)" in teks_pemenang
+    assert "0.5000" in teks_pemenang
 
-    rows = format_ranking_rows(snap.topsis, alternatives, score_label="Skor TOPSIS")
-    assert all(row["Status"] == "Peringkat 1 (seri)" for row in rows)
+    baris = format_baris_peringkat(ringkasan.topsis, alternatif, label_skor="Skor TOPSIS")
+    assert all(entri_baris["Status"] == "Peringkat 1 (seri)" for entri_baris in baris)

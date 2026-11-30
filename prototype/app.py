@@ -1,5 +1,3 @@
-"""Dashboard Streamlit lokal untuk DSS Mobilitas Jatinangor."""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,128 +8,118 @@ import numpy as np
 import pydeck as pdk
 import streamlit as st
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(_REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT))
+AKAR_REPO = Path(__file__).resolve().parents[1]
+if str(AKAR_REPO) not in sys.path:
+    sys.path.insert(0, str(AKAR_REPO))
 
 from prototype.dashboard import (
-    CRITERION_RULE_LABELS,
-    CUSTOM_RULE_DEFAULTS,
-    CUSTOM_RULE_LABELS,
-    MAX_CRITERIA,
-    SAATY_LABEL_TO_VALUE,
-    SAATY_SCALE_LABELS,
-    CustomCriterionSpec,
-    build_active_criteria_context,
-    build_ahp_matrix_rows,
-    build_comparison_chart_rows,
-    build_criteria_reference_rows,
-    build_custom_criterion_spec,
-    build_dashboard_snapshot,
-    build_editor_rows,
-    extract_matrix_from_rows,
-    format_ranking_rows,
-    format_top_banner,
-    format_weight_rows,
-    load_reference_data,
-    load_spatial_reference_data,
-    remove_custom_criterion,
-    resolve_scenario_note,
-    resolve_scenarios,
-    saaty_value_to_label,
-    update_custom_criterion_pairwise,
+    LABEL_ATURAN_KRITERIA,
+    NILAI_BAWAAN_ATURAN_KUSTOM,
+    LABEL_ATURAN_KUSTOM,
+    JUMLAH_MAKSIMUM_KRITERIA,
+    NILAI_PER_LABEL_SAATY,
+    LABEL_SKALA_SAATY,
+    HasilPeringkat,
+    KriteriaAktif,
+    KriteriaTambahan,
+    RingkasanDasbor,
+    susun_kriteria_aktif,
+    susun_baris_matriks_ahp,
+    susun_baris_grafik_pembanding,
+    susun_baris_acuan_kriteria,
+    buat_kriteria_tambahan,
+    susun_ringkasan_dasbor,
+    susun_baris_editor,
+    ambil_matriks_dari_baris,
+    format_baris_peringkat,
+    format_ringkasan_pemenang,
+    format_baris_bobot,
+    muat_data_acuan,
+    muat_data_acuan_peta,
+    hapus_kriteria_tambahan,
+    ambil_catatan_skenario,
+    ambil_skenario,
+    cari_label_saaty,
+    perbarui_perbandingan_kriteria_tambahan,
 )
-from prototype.data import ALTERNATIVE_IDS
+from prototype.data import ID_ALTERNATIF
 from prototype.spatial import (
-    VALID_TRANSPORT_MODES,
-    SpatialRecommendation,
-    build_node_inspection,
+    MODA_TRANSPORTASI,
+    RekomendasiSpasial,
+    buat_detail_simpul,
 )
 
-_RULE_KIND_CHOICES: tuple[str, ...] = ("range_1_5", "positive", "range_0_100")
-_DIRECTION_LABELS: dict[str, str] = {
+_PILIHAN_ATURAN: tuple[str, ...] = ("range_1_5", "positive", "range_0_100")
+_LABEL_ARAH: dict[str, str] = {
     "benefit": "Benefit (semakin tinggi semakin baik)",
     "cost": "Cost (semakin rendah semakin baik)",
 }
 
 
-def _ensure_session_state(default_scenario: str) -> None:
-    if "editor_version" not in st.session_state:
-        st.session_state["editor_version"] = 0
-    if "scenario_id" not in st.session_state:
-        st.session_state["scenario_id"] = default_scenario
-    if "custom_criteria" not in st.session_state:
-        st.session_state["custom_criteria"] = []
-    if "next_custom_index" not in st.session_state:
-        st.session_state["next_custom_index"] = 8
-    if "saved_columns" not in st.session_state:
-        st.session_state["saved_columns"] = None
-    if "custom_form_errors" not in st.session_state:
-        st.session_state["custom_form_errors"] = []
-    if "map_preview_mode" not in st.session_state:
-        st.session_state["map_preview_mode"] = "AUTO"
-    if "map_mode_filter" not in st.session_state:
-        st.session_state["map_mode_filter"] = "ALL"
-    if "selected_map_node" not in st.session_state:
-        st.session_state["selected_map_node"] = None
-    if "last_pydeck_node" not in st.session_state:
-        st.session_state["last_pydeck_node"] = None
-
-
-def _bump_editor_version() -> None:
-    current_version = int(st.session_state.get("editor_version", 0))
-    st.session_state.pop(f"performance_editor_{current_version}", None)
-    st.session_state["editor_version"] = current_version + 1
-
-
-def _reset_dashboard_state() -> None:
-    _bump_editor_version()
-    st.session_state["scenario_id"] = "S0"
-    st.session_state["custom_criteria"] = []
-    st.session_state["next_custom_index"] = 8
-    st.session_state["saved_columns"] = None
-    st.session_state["custom_form_errors"] = []
-    st.session_state["map_preview_mode"] = "AUTO"
-    st.session_state["map_mode_filter"] = "ALL"
-    st.session_state["selected_map_node"] = None
-    st.session_state["last_pydeck_node"] = None
-    st.session_state.pop("inspect_node_radio", None)
-
-
-def _snapshot_columns_from_matrix(
-    matrix: np.ndarray,
-    criteria_ids: tuple[str, ...],
-) -> dict[str, list[float]]:
+def _nilai_awal_sesi(skenario_bawaan: str) -> dict[str, Any]:
     return {
-        cid: [float(matrix[row_idx, col_idx]) for row_idx in range(len(ALTERNATIVE_IDS))]
-        for col_idx, cid in enumerate(criteria_ids)
+        "scenario_id": skenario_bawaan,
+        "custom_criteria": [],
+        "next_custom_index": 8,
+        "saved_columns": None,
+        "custom_form_errors": [],
+        "map_preview_mode": "AUTO",
+        "map_mode_filter": "ALL",
+        "selected_map_node": None,
+        "last_pydeck_node": None,
     }
 
 
-def _build_seed_matrix(
-    default_matrix: np.ndarray,
-    criteria_ids: tuple[str, ...],
+def _siapkan_sesi(skenario_bawaan: str) -> None:
+    st.session_state.setdefault("editor_version", 0)
+    for kunci, nilai in _nilai_awal_sesi(skenario_bawaan).items():
+        st.session_state.setdefault(kunci, nilai)
+
+
+def _ganti_versi_editor() -> None:
+    versi_editor = int(st.session_state.get("editor_version", 0))
+    st.session_state.pop(f"performance_editor_{versi_editor}", None)
+    st.session_state["editor_version"] = versi_editor + 1
+
+
+def _reset_dasbor() -> None:
+    _ganti_versi_editor()
+    st.session_state.update(_nilai_awal_sesi("S0"))
+    st.session_state.pop("inspect_node_radio", None)
+
+
+def _salin_kolom_matriks(
+    matriks: np.ndarray,
+    id_kriteria: tuple[str, ...],
+) -> dict[str, list[float]]:
+    return {
+        kode: matriks[:, indeks].astype(float).tolist()
+        for indeks, kode in enumerate(id_kriteria)
+    }
+
+
+def _susun_matriks_editor(
+    matriks_bawaan: np.ndarray,
+    id_kriteria: tuple[str, ...],
 ) -> np.ndarray:
-    saved = st.session_state.get("saved_columns")
-    if not isinstance(saved, dict):
-        return default_matrix
-    seeded = np.array(default_matrix, dtype=float, copy=True)
-    for col_idx, cid in enumerate(criteria_ids):
-        col_vals = saved.get(cid)
-        if col_vals is not None and len(col_vals) == len(ALTERNATIVE_IDS):
-            for row_idx, val in enumerate(col_vals):
-                seeded[row_idx, col_idx] = float(val)
-    return seeded
+    kolom_tersimpan = st.session_state.get("saved_columns")
+    if not isinstance(kolom_tersimpan, dict):
+        return matriks_bawaan
+    matriks_editor = np.array(matriks_bawaan, dtype=float, copy=True)
+    for indeks_kolom, id_aktif in enumerate(id_kriteria):
+        nilai_kolom = kolom_tersimpan.get(id_aktif)
+        if nilai_kolom is not None and len(nilai_kolom) == len(ID_ALTERNATIF):
+            matriks_editor[:, indeks_kolom] = nilai_kolom
+    return matriks_editor
 
 
-def _build_editor_column_config(
-    criteria: list[dict[str, str]],
-    custom_rule_labels: dict[str, str],
+def _atur_kolom_editor(
+    kriteria: list[dict[str, str]],
+    label_aturan_tambahan: dict[str, str],
 ) -> dict[str, object]:
-    merged_rules = dict(CRITERION_RULE_LABELS)
-    merged_rules.update(custom_rule_labels)
+    label_aturan = {**LABEL_ATURAN_KRITERIA, **label_aturan_tambahan}
 
-    column_config: dict[str, object] = {
+    pengaturan_kolom: dict[str, object] = {
         "Alternatif": st.column_config.TextColumn(
             "Alternatif",
             disabled=True,
@@ -143,78 +131,78 @@ def _build_editor_column_config(
             width="medium",
         ),
     }
-    for criterion in criteria:
-        cid = criterion["criterion"]
-        rule = merged_rules.get(cid, "-")
-        column_config[cid] = st.column_config.NumberColumn(
-            f"{cid} · {criterion['name']}",
-            help=f"Satuan: {criterion['unit']} | Arah: {criterion['direction']} | Aturan: {rule}",
+    for butir in kriteria:
+        kode = butir["criterion"]
+        aturan = label_aturan.get(kode, "-")
+        pengaturan_kolom[kode] = st.column_config.NumberColumn(
+            f"{kode} · {butir['name']}",
+            help=f"Satuan: {butir['unit']} | Arah: {butir['direction']} | Aturan: {aturan}",
         )
-    return column_config
+    return pengaturan_kolom
 
 
-def _render_custom_criteria_panel(
-    active_criteria: list[dict[str, str]],
-    active_criteria_ids: tuple[str, ...],
-    current_matrix: np.ndarray,
-    alternatives: list[dict[str, str]],
+def _tampilkan_panel_kriteria_tambahan(
+    kriteria_aktif: list[dict[str, str]],
+    id_kriteria_aktif: tuple[str, ...],
+    matriks_tampil: np.ndarray,
+    alternatif: list[dict[str, str]],
 ) -> None:
-    custom_list: list[CustomCriterionSpec] = list(st.session_state["custom_criteria"])
-    count_label = f" ({len(custom_list)} aktif)" if custom_list else ""
+    kriteria_tambahan: list[KriteriaTambahan] = list(st.session_state["custom_criteria"])
+    label_jumlah = f" ({len(kriteria_tambahan)} aktif)" if kriteria_tambahan else ""
 
     with st.expander(
-        f"Tambah / Kelola Kriteria Kustom — AHP Diperluas{count_label}",
+        f"Tambah / Kelola Kriteria Kustom — AHP Diperluas{label_jumlah}",
         expanded=bool(st.session_state.get("custom_form_errors")),
     ):
         st.caption(
             "Kriteria C1–C7 tetap mengacu Paper UTS. Anda dapat menambahkan hingga "
-            f"{MAX_CRITERIA - 7} kriteria tambahan (maksimal total {MAX_CRITERIA} kriteria) "
+            f"{JUMLAH_MAKSIMUM_KRITERIA - 7} kriteria tambahan (maksimal total {JUMLAH_MAKSIMUM_KRITERIA} kriteria) "
             "beserta perbandingan berpasangan skala Saaty terhadap kriteria yang ada; "
             "bobot AHP dan CR aproksimasi (RI Saaty) dihitung ulang secara otomatis."
         )
 
         if st.session_state.get("custom_form_errors"):
-            err_lines = "\n".join(
-                f"- {err}" for err in st.session_state["custom_form_errors"]
+            daftar_kesalahan = "\n".join(
+                f"- {kesalahan}" for kesalahan in st.session_state["custom_form_errors"]
             )
-            st.error(f"Kriteria kustom belum dapat ditambahkan:\n{err_lines}")
+            st.error(f"Kriteria kustom belum dapat ditambahkan:\n{daftar_kesalahan}")
 
-        can_add_more = len(active_criteria_ids) < MAX_CRITERIA
-        next_cid = f"C{int(st.session_state['next_custom_index'])}"
+        bisa_menambah = len(id_kriteria_aktif) < JUMLAH_MAKSIMUM_KRITERIA
+        id_baru = f"C{int(st.session_state['next_custom_index'])}"
 
-        if not can_add_more:
+        if not bisa_menambah:
             st.info(
-                f"Batas maksimum {MAX_CRITERIA} kriteria telah tercapai. Hapus salah "
+                f"Batas maksimum {JUMLAH_MAKSIMUM_KRITERIA} kriteria telah tercapai. Hapus salah "
                 "satu kriteria tambahan jika ingin menambah kriteria lain."
             )
         else:
             with st.form("add_custom_criterion_form", clear_on_submit=False):
-                st.markdown(f"**Tambah Kriteria Baru (`{next_cid}`)**")
-                meta_col1, meta_col2 = st.columns(2)
-                with meta_col1:
-                    new_name = st.text_input(
+                st.markdown(f"**Tambah Kriteria Baru (`{id_baru}`)**")
+                kolom_nama_dan_arah, kolom_satuan_dan_aturan = st.columns(2)
+                with kolom_nama_dan_arah:
+                    nama_baru = st.text_input(
                         "Nama kriteria",
                         placeholder="Contoh: Emisi karbon relatif",
                         key="new_criterion_name",
                     )
-                    new_direction = st.radio(
+                    arah_baru = st.radio(
                         "Arah kriteria",
                         options=("benefit", "cost"),
-                        format_func=lambda d: _DIRECTION_LABELS[d],
+                        format_func=lambda arah: _LABEL_ARAH[arah],
                         horizontal=True,
                         key="new_criterion_direction",
                     )
-                with meta_col2:
-                    new_unit = st.text_input(
+                with kolom_satuan_dan_aturan:
+                    satuan_baru = st.text_input(
                         "Satuan",
                         value="skor 1–5",
                         placeholder="Contoh: skor 1–5, indeks 0–100, g/km",
                         key="new_criterion_unit",
                     )
-                    new_rule_kind = st.radio(
+                    jenis_aturan_baru = st.radio(
                         "Aturan rentang nilai kinerja",
-                        options=_RULE_KIND_CHOICES,
-                        format_func=lambda rk: CUSTOM_RULE_LABELS[rk],
+                        options=_PILIHAN_ATURAN,
+                        format_func=lambda aturan: LABEL_ATURAN_KUSTOM[aturan],
                         horizontal=True,
                         key="new_criterion_rule_kind",
                     )
@@ -223,163 +211,169 @@ def _render_custom_criteria_panel(
                     "**Nilai kinerja awal per alternatif (`A1–A5`)** "
                     "*(tetap dapat diedit langsung di tabel matriks setelah ditambahkan)*"
                 )
-                default_val = CUSTOM_RULE_DEFAULTS.get(new_rule_kind, 3.0)
-                val_cols = st.columns(len(ALTERNATIVE_IDS))
-                initial_vals: list[float] = []
-                for idx, (col, alt) in enumerate(zip(val_cols, alternatives)):
-                    with col:
-                        initial_vals.append(
+                nilai_bawaan = NILAI_BAWAAN_ATURAN_KUSTOM.get(jenis_aturan_baru, 3.0)
+                kolom_nilai = st.columns(len(ID_ALTERNATIF))
+                nilai_awal: list[float] = []
+                for indeks, (kolom, paket) in enumerate(zip(kolom_nilai, alternatif)):
+                    with kolom:
+                        nilai_awal.append(
                             float(
                                 st.number_input(
-                                    f"{alt['alternative']}",
-                                    value=float(default_val),
+                                    f"{paket['alternative']}",
+                                    value=float(nilai_bawaan),
                                     step=0.5,
-                                    help=alt["name"],
-                                    key=f"new_criterion_val_{next_cid}_{idx}",
+                                    help=paket["name"],
+                                    key=f"new_criterion_val_{id_baru}_{indeks}",
                                 )
                             )
                         )
 
                 st.markdown(
-                    f"**Perbandingan Berpasangan AHP (`{next_cid}` dibanding kriteria yang ada)**"
+                    f"**Perbandingan Berpasangan AHP (`{id_baru}` dibanding kriteria yang ada)**"
                 )
                 st.caption(
-                    f"Pilih seberapa penting `{next_cid}` relatif terhadap tiap kriteria "
+                    f"Pilih seberapa penting `{id_baru}` relatif terhadap tiap kriteria "
                     "sebelumnya (nilai resiprokal matriks AHP terisi otomatis)."
                 )
-                pairwise_inputs: dict[str, float] = {}
-                pair_cols = st.columns(2)
-                for idx, existing in enumerate(active_criteria):
-                    prior_id = existing["criterion"]
-                    with pair_cols[idx % 2]:
-                        selected_label = st.select_slider(
-                            f"{next_cid} vs {prior_id} · {existing['name']}",
-                            options=SAATY_SCALE_LABELS,
+                rasio_baru: dict[str, float] = {}
+                kolom_perbandingan = st.columns(2)
+                for indeks, kriteria_lama in enumerate(kriteria_aktif):
+                    id_sebelumnya = kriteria_lama["criterion"]
+                    with kolom_perbandingan[indeks % 2]:
+                        label_terpilih = st.select_slider(
+                            f"{id_baru} vs {id_sebelumnya} · {kriteria_lama['name']}",
+                            options=LABEL_SKALA_SAATY,
                             value="1 · Sama penting",
-                            key=f"new_criterion_pair_{next_cid}_{prior_id}",
+                            key=f"new_criterion_pair_{id_baru}_{id_sebelumnya}",
                         )
-                        pairwise_inputs[prior_id] = SAATY_LABEL_TO_VALUE[selected_label]
+                        rasio_baru[id_sebelumnya] = NILAI_PER_LABEL_SAATY[label_terpilih]
 
-                submitted = st.form_submit_button(
-                    f"Tambahkan {next_cid} ke model",
+                formulir_dikirim = st.form_submit_button(
+                    f"Tambahkan {id_baru} ke model",
                     type="primary",
                 )
 
-            if submitted:
-                spec, form_errors = build_custom_criterion_spec(
-                    criterion_id=next_cid,
-                    name=new_name,
-                    unit=new_unit,
-                    direction=new_direction,
-                    rule_kind=new_rule_kind,
-                    initial_values=initial_vals,
-                    pairwise_vs_prior=pairwise_inputs,
-                    prior_criteria_ids=active_criteria_ids,
+            if formulir_dikirim:
+                kriteria_baru, kesalahan_formulir = buat_kriteria_tambahan(
+                    id_kriteria=id_baru,
+                    nama=nama_baru,
+                    satuan=satuan_baru,
+                    arah=arah_baru,
+                    jenis_aturan=jenis_aturan_baru,
+                    nilai_awal=nilai_awal,
+                    rasio_terhadap_kriteria_sebelumnya=rasio_baru,
+                    id_kriteria_sebelumnya=id_kriteria_aktif,
                 )
-                if form_errors or spec is None:
-                    st.session_state["custom_form_errors"] = form_errors
+                if kesalahan_formulir or kriteria_baru is None:
+                    st.session_state["custom_form_errors"] = kesalahan_formulir
                     st.rerun()
                 else:
-                    saved = _snapshot_columns_from_matrix(
-                        current_matrix, active_criteria_ids
+                    kolom_tersimpan = _salin_kolom_matriks(
+                        matriks_tampil, id_kriteria_aktif
                     )
-                    saved[spec.criterion] = list(spec.initial_values)
-                    st.session_state["saved_columns"] = saved
-                    st.session_state["custom_criteria"] = [*custom_list, spec]
+                    kolom_tersimpan[kriteria_baru.id_kriteria] = list(kriteria_baru.nilai_awal)
+                    st.session_state["saved_columns"] = kolom_tersimpan
+                    st.session_state["custom_criteria"] = [*kriteria_tambahan, kriteria_baru]
                     st.session_state["next_custom_index"] = (
                         int(st.session_state["next_custom_index"]) + 1
                     )
                     st.session_state["custom_form_errors"] = []
-                    _bump_editor_version()
+                    _ganti_versi_editor()
                     st.rerun()
 
-        if custom_list:
-            st.divider()
-            st.markdown("**Kriteria Tambahan Aktif**")
-            criteria_name_map = {item["criterion"]: item["name"] for item in active_criteria}
-            prior_ids_accum: list[str] = [
-                item["criterion"]
-                for item in active_criteria
-                if item["criterion"] not in {s.criterion for s in custom_list}
-            ]
-            for spec in custom_list:
-                row_col1, row_col2 = st.columns([4, 1])
-                with row_col1:
-                    st.markdown(
-                        f"- **{spec.criterion} · {spec.name}** "
-                        f"(`{spec.direction}`, satuan: `{spec.unit}`, "
-                        f"aturan: `{CUSTOM_RULE_LABELS[spec.rule_kind]}`)"
+        if kriteria_tambahan:
+            _kelola_kriteria_tambahan(
+                kriteria_tambahan, kriteria_aktif, id_kriteria_aktif, matriks_tampil
+            )
+
+
+def _kelola_kriteria_tambahan(
+    kriteria_tambahan: list[KriteriaTambahan],
+    kriteria_aktif: list[dict[str, str]],
+    id_kriteria_aktif: tuple[str, ...],
+    matriks_tampil: np.ndarray,
+) -> None:
+    st.divider()
+    st.markdown("**Kriteria Tambahan Aktif**")
+    nama_per_kriteria = {butir["criterion"]: butir["name"] for butir in kriteria_aktif}
+    id_kriteria_tambahan = {butir.id_kriteria for butir in kriteria_tambahan}
+    daftar_id_sebelumnya: list[str] = [
+        butir["criterion"]
+        for butir in kriteria_aktif
+        if butir["criterion"] not in id_kriteria_tambahan
+    ]
+    for kriteria_baru in kriteria_tambahan:
+        kolom_detail, kolom_hapus = st.columns([4, 1])
+        with kolom_detail:
+            st.markdown(
+                f"- **{kriteria_baru.id_kriteria} · {kriteria_baru.nama}** "
+                f"(`{kriteria_baru.arah}`, satuan: `{kriteria_baru.satuan}`, "
+                f"aturan: `{LABEL_ATURAN_KUSTOM[kriteria_baru.jenis_aturan]}`)"
+            )
+        with kolom_hapus:
+            if st.button(
+                f"Hapus {kriteria_baru.id_kriteria}",
+                key=f"remove_criterion_{kriteria_baru.id_kriteria}",
+                width="stretch",
+            ):
+                kolom_tersimpan = _salin_kolom_matriks(
+                    matriks_tampil, id_kriteria_aktif
+                )
+                kolom_tersimpan.pop(kriteria_baru.id_kriteria, None)
+                st.session_state["saved_columns"] = kolom_tersimpan
+                st.session_state["custom_criteria"] = hapus_kriteria_tambahan(
+                    kriteria_tambahan, kriteria_baru.id_kriteria
+                )
+                st.session_state["custom_form_errors"] = []
+                _ganti_versi_editor()
+                st.rerun()
+
+        with st.form(f"edit_ahp_form_{kriteria_baru.id_kriteria}"):
+            st.caption(
+                f"Ubah perbandingan AHP untuk {kriteria_baru.id_kriteria} terhadap kriteria sebelumnya:"
+            )
+            kolom_ubah = st.columns(2)
+            rasio_diubah: dict[str, float] = {}
+            for indeks, id_sebelumnya in enumerate(daftar_id_sebelumnya):
+                nilai_sekarang = kriteria_baru.rasio_terhadap_kriteria_sebelumnya.get(id_sebelumnya, 1.0)
+                with kolom_ubah[indeks % 2]:
+                    pilihan = st.select_slider(
+                        f"{kriteria_baru.id_kriteria} vs {id_sebelumnya} · {nama_per_kriteria.get(id_sebelumnya, id_sebelumnya)}",
+                        options=LABEL_SKALA_SAATY,
+                        value=cari_label_saaty(nilai_sekarang),
+                        key=f"edit_pair_{kriteria_baru.id_kriteria}_{id_sebelumnya}",
                     )
-                with row_col2:
-                    if st.button(
-                        f"Hapus {spec.criterion}",
-                        key=f"remove_criterion_{spec.criterion}",
-                        width="stretch",
-                    ):
-                        saved = _snapshot_columns_from_matrix(
-                            current_matrix, active_criteria_ids
-                        )
-                        saved.pop(spec.criterion, None)
-                        st.session_state["saved_columns"] = saved
-                        st.session_state["custom_criteria"] = remove_custom_criterion(
-                            custom_list, spec.criterion
-                        )
-                        st.session_state["custom_form_errors"] = []
-                        _bump_editor_version()
-                        st.rerun()
-
-                with st.form(f"edit_ahp_form_{spec.criterion}"):
-                    st.caption(
-                        f"Ubah perbandingan AHP untuk {spec.criterion} terhadap kriteria sebelumnya:"
+                    rasio_diubah[id_sebelumnya] = NILAI_PER_LABEL_SAATY[pilihan]
+            if st.form_submit_button(f"Perbarui bobot AHP {kriteria_baru.id_kriteria}"):
+                st.session_state["custom_criteria"] = (
+                    perbarui_perbandingan_kriteria_tambahan(
+                        kriteria_tambahan, kriteria_baru.id_kriteria, rasio_diubah
                     )
-                    edit_cols = st.columns(2)
-                    edited_pairs: dict[str, float] = {}
-                    for idx, prior_id in enumerate(prior_ids_accum):
-                        current_val = spec.pairwise_vs_prior.get(prior_id, 1.0)
-                        with edit_cols[idx % 2]:
-                            chosen = st.select_slider(
-                                f"{spec.criterion} vs {prior_id} · {criteria_name_map.get(prior_id, prior_id)}",
-                                options=SAATY_SCALE_LABELS,
-                                value=saaty_value_to_label(current_val),
-                                key=f"edit_pair_{spec.criterion}_{prior_id}",
-                            )
-                            edited_pairs[prior_id] = SAATY_LABEL_TO_VALUE[chosen]
-                    if st.form_submit_button(f"Perbarui bobot AHP {spec.criterion}"):
-                        st.session_state["custom_criteria"] = (
-                            update_custom_criterion_pairwise(
-                                custom_list, spec.criterion, edited_pairs
-                            )
-                        )
-                        st.rerun()
+                )
+                st.rerun()
 
-                prior_ids_accum.append(spec.criterion)
+        daftar_id_sebelumnya.append(kriteria_baru.id_kriteria)
 
 
-def _extract_selected_node_from_pydeck(event: Any) -> str | None:
-    if event is None or not hasattr(event, "selection"):
+def _ambil_simpul_terpilih(peristiwa: Any) -> str | None:
+    pilihan = getattr(peristiwa, "selection", None)
+    objek = getattr(pilihan, "objects", None)
+    if not isinstance(objek, dict):
         return None
-    selection = event.selection
-    objects = getattr(selection, "objects", None)
-    if not isinstance(objects, dict):
-        return None
-    node_hits = objects.get("corridor_nodes")
-    if isinstance(node_hits, list) and node_hits:
-        first = node_hits[0]
-        if isinstance(first, dict) and first.get("node_id"):
-            return str(first["node_id"])
-    transfer_hits = objects.get("corridor_transfers")
-    if isinstance(transfer_hits, list) and transfer_hits:
-        first = transfer_hits[0]
-        if isinstance(first, dict) and first.get("from_node"):
-            return str(first["from_node"])
+    for lapisan, kunci in (("corridor_nodes", "node_id"), ("corridor_transfers", "from_node")):
+        terpilih = objek.get(lapisan)
+        if isinstance(terpilih, list) and terpilih:
+            pilihan_pertama = terpilih[0]
+            if isinstance(pilihan_pertama, dict) and pilihan_pertama.get(kunci):
+                return str(pilihan_pertama[kunci])
     return None
 
 
-def _build_pydeck_map(spatial: SpatialRecommendation) -> pdk.Deck:
-    arc_layer = pdk.Layer(
+def _buat_peta_pydeck(peta: RekomendasiSpasial) -> pdk.Deck:
+    lapisan_alur = pdk.Layer(
         "ArcLayer",
         id="corridor_transfers",
-        data=spatial.transfer_records,
+        data=peta.data_alur,
         get_source_position="source_position",
         get_target_position="target_position",
         get_source_color="source_color",
@@ -389,10 +383,10 @@ def _build_pydeck_map(spatial: SpatialRecommendation) -> pdk.Deck:
         pickable=True,
         auto_highlight=True,
     )
-    node_layer = pdk.Layer(
+    lapisan_simpul = pdk.Layer(
         "ScatterplotLayer",
         id="corridor_nodes",
-        data=spatial.node_records,
+        data=peta.data_simpul,
         get_position="position",
         get_fill_color="color",
         get_line_color=[15, 23, 42, 225],
@@ -404,10 +398,10 @@ def _build_pydeck_map(spatial: SpatialRecommendation) -> pdk.Deck:
         pickable=True,
         auto_highlight=True,
     )
-    label_layer = pdk.Layer(
+    lapisan_label = pdk.Layer(
         "TextLayer",
         id="corridor_labels",
-        data=spatial.node_records,
+        data=peta.data_simpul,
         get_position="position",
         get_text="short_label",
         get_size=11,
@@ -421,14 +415,14 @@ def _build_pydeck_map(spatial: SpatialRecommendation) -> pdk.Deck:
         pickable=False,
     )
 
-    view_state = pdk.ViewState(
-        latitude=spatial.center_lat,
-        longitude=spatial.center_lon,
-        zoom=spatial.default_zoom,
+    tampilan_awal = pdk.ViewState(
+        latitude=peta.lintang_pusat,
+        longitude=peta.bujur_pusat,
+        zoom=peta.perbesaran_awal,
         pitch=28,
         bearing=0,
     )
-    tooltip = {
+    keterangan = {
         "html": (
             "<b>{tooltip_title}</b>"
             "<div style='white-space:pre-line;margin-top:4px;'>{tooltip_body}</div>"
@@ -443,21 +437,21 @@ def _build_pydeck_map(spatial: SpatialRecommendation) -> pdk.Deck:
         },
     }
     return pdk.Deck(
-        layers=[arc_layer, node_layer, label_layer],
-        initial_view_state=view_state,
+        layers=[lapisan_alur, lapisan_simpul, lapisan_label],
+        initial_view_state=tampilan_awal,
         map_provider="carto",
         map_style=pdk.map_styles.ROAD,
-        tooltip=tooltip,
+        tooltip=keterangan,
     )
 
 
-def _render_spatial_section(
-    spatial: SpatialRecommendation,
-    topsis_scores: np.ndarray,
-    topsis_ranks: np.ndarray,
-    alternatives: list[dict[str, str]],
-    corridor_nodes: list[dict[str, Any]],
-    corridor_transfers: list[dict[str, str]],
+def _tampilkan_peta(
+    peta: RekomendasiSpasial,
+    skor_topsis: np.ndarray,
+    peringkat_topsis: np.ndarray,
+    alternatif: list[dict[str, str]],
+    simpul_koridor: list[dict[str, Any]],
+    alur_koridor: list[dict[str, str]],
 ) -> None:
     st.subheader("Peta Titik Rekomendasi Perpindahan — Koridor Jatinangor")
     st.caption(
@@ -469,62 +463,62 @@ def _render_spatial_section(
         "sensitivitas model, bukan hasil survei lalu lintas lapangan."
     )
 
-    alt_names = {alt["alternative"]: alt["name"] for alt in alternatives}
-    preview_options = ("AUTO", *ALTERNATIVE_IDS)
+    nama_per_paket = {paket["alternative"]: paket["name"] for paket in alternatif}
+    pilihan_pratinjau = ("AUTO", *ID_ALTERNATIF)
     st.radio(
         "Tampilan paket pada peta",
-        options=preview_options,
-        format_func=lambda opt: (
-            f"Otomatis · Rekomendasi Peringkat 1 ({', '.join(spatial.recommended_alternatives)})"
-            if opt == "AUTO"
-            else f"Pratinjau {opt} · {alt_names[opt]}"
+        options=pilihan_pratinjau,
+        format_func=lambda pilihan: (
+            f"Otomatis · Rekomendasi Peringkat 1 ({', '.join(peta.alternatif_rekomendasi)})"
+            if pilihan == "AUTO"
+            else f"Pratinjau {pilihan} · {nama_per_paket[pilihan]}"
         ),
         horizontal=True,
         key="map_preview_mode",
     )
     st.radio(
         "Filter moda transportasi",
-        options=("ALL", *VALID_TRANSPORT_MODES),
-        format_func=lambda m: "Semua moda (Bus, Angkot, Shuttle Bus)" if m == "ALL" else m,
+        options=("ALL", *MODA_TRANSPORTASI),
+        format_func=lambda moda: "Semua moda (Bus, Angkot, Shuttle Bus)" if moda == "ALL" else moda,
         horizontal=True,
         key="map_mode_filter",
     )
 
-    if spatial.is_preview:
-        st.warning(spatial.headline)
-    elif spatial.is_top_tie:
-        st.success(spatial.headline)
+    if peta.sedang_pratinjau:
+        st.warning(peta.judul)
+    elif peta.peringkat_pertama_seri:
+        st.success(peta.judul)
     else:
-        st.info(spatial.headline)
+        st.info(peta.judul)
 
-    stat1, stat2, stat3 = st.columns(3)
-    stat1.metric(
+    kolom_simpul, kolom_alur, kolom_paket = st.columns(3)
+    kolom_simpul.metric(
         "Titik rekomendasi aktif",
-        f"{len(spatial.active_node_ids)} / {spatial.total_visible_nodes} simpul",
+        f"{len(peta.id_simpul_aktif)} / {peta.jumlah_simpul_tampil} simpul",
     )
-    stat2.metric(
+    kolom_alur.metric(
         "Alur perpindahan aktif",
-        f"{len(spatial.transfer_records)} segmen",
+        f"{len(peta.data_alur)} segmen",
     )
-    stat3.metric(
+    kolom_paket.metric(
         "Paket ditampilkan",
-        ", ".join(spatial.displayed_alternatives),
+        ", ".join(peta.alternatif_tampil),
     )
 
-    deck = _build_pydeck_map(spatial)
-    map_event = st.pydeck_chart(
-        deck,
+    peta_pydeck = _buat_peta_pydeck(peta)
+    peristiwa_peta = st.pydeck_chart(
+        peta_pydeck,
         key="corridor_map",
         height=470,
         selection_mode="single-object",
         on_select="rerun",
     )
-    clicked_node = _extract_selected_node_from_pydeck(map_event)
-    if clicked_node is not None and clicked_node != st.session_state.get("last_pydeck_node"):
-        st.session_state["last_pydeck_node"] = clicked_node
-        st.session_state["selected_map_node"] = clicked_node
-        st.session_state["inspect_node_radio"] = clicked_node
-    elif clicked_node is None:
+    simpul_diklik = _ambil_simpul_terpilih(peristiwa_peta)
+    if simpul_diklik is not None and simpul_diklik != st.session_state.get("last_pydeck_node"):
+        st.session_state["last_pydeck_node"] = simpul_diklik
+        st.session_state["selected_map_node"] = simpul_diklik
+        st.session_state["inspect_node_radio"] = simpul_diklik
+    elif simpul_diklik is None:
         st.session_state["last_pydeck_node"] = None
 
     st.caption(
@@ -535,42 +529,42 @@ def _render_spatial_section(
 
     st.markdown("**Daftar Titik Prioritas & Alur Perpindahan Aktif**")
     st.dataframe(
-        spatial.priority_table_rows,
+        peta.baris_prioritas,
         hide_index=True,
         width="stretch",
     )
 
-    node_ids = [str(n["node_id"]) for n in corridor_nodes]
-    node_labels = {str(n["node_id"]): str(n["short_label"]) for n in corridor_nodes}
-    default_node = (
-        st.session_state["selected_map_node"]
-        if st.session_state.get("selected_map_node") in node_ids
-        else (spatial.active_node_ids[0] if spatial.active_node_ids else node_ids[0])
-    )
-    if st.session_state.get("inspect_node_radio") not in node_ids:
-        st.session_state["inspect_node_radio"] = default_node
+    label_simpul = {
+        str(simpul["node_id"]): str(simpul["short_label"]) for simpul in simpul_koridor
+    }
+    id_simpul = list(label_simpul)
+    if st.session_state.get("inspect_node_radio") not in id_simpul:
+        simpul_bawaan = st.session_state.get("selected_map_node")
+        if simpul_bawaan not in id_simpul:
+            simpul_bawaan = peta.id_simpul_aktif[0] if peta.id_simpul_aktif else id_simpul[0]
+        st.session_state["inspect_node_radio"] = simpul_bawaan
     with st.expander("Inspeksi Detail Titik Simpul Koridor"):
-        selected_nid = st.radio(
+        id_simpul_terpilih = st.radio(
             "Pilih titik simpul untuk melihat aksi & keterkaitan antar paket",
-            options=node_ids,
-            format_func=lambda nid: node_labels[nid],
+            options=id_simpul,
+            format_func=lambda kode: label_simpul[kode],
             horizontal=True,
             key="inspect_node_radio",
         )
-        scores_map = {
-            aid: float(topsis_scores[idx]) for idx, aid in enumerate(ALTERNATIVE_IDS)
+        skor_per_paket = {
+            id_paket: float(skor_topsis[indeks]) for indeks, id_paket in enumerate(ID_ALTERNATIF)
         }
-        ranks_map = {
-            aid: int(topsis_ranks[idx]) for idx, aid in enumerate(ALTERNATIVE_IDS)
+        peringkat_per_paket = {
+            id_paket: int(peringkat_topsis[indeks]) for indeks, id_paket in enumerate(ID_ALTERNATIF)
         }
-        detail = build_node_inspection(
-            selected_nid,
-            corridor_nodes,
-            corridor_transfers,
-            alternatives,
-            scores_map,
-            ranks_map,
-            spatial.displayed_alternatives,
+        detail = buat_detail_simpul(
+            id_simpul_terpilih,
+            simpul_koridor,
+            alur_koridor,
+            alternatif,
+            skor_per_paket,
+            peringkat_per_paket,
+            peta.alternatif_tampil,
         )
         st.markdown(
             f"**{detail['node_id']} · {detail['name']}** — *{detail['zone']}*  \n"
@@ -585,36 +579,15 @@ def _render_spatial_section(
         )
 
 
-def render_dashboard() -> None:
-    """Render seluruh antarmuka DSS Mobilitas Jatinangor."""
-    st.set_page_config(page_title="DSS Mobilitas Jatinangor", layout="wide")
-    st.title("DSS Mobilitas Jatinangor")
-    st.caption(
-        "Dashboard lokal untuk membandingkan lima paket intervensi mobilitas (A1–A5) "
-        "di koridor pendidikan tinggi Jatinangor pada tujuh kriteria baku (C1–C7) "
-        "serta kriteria tambahan opsional (AHP diperluas). Matriks kinerja default "
-        "bersifat sintetis dari Tabel IV Paper UTS; hasil merupakan ilustrasi "
-        "sensitivitas model, bukan rekomendasi kebijakan atau bukti lapangan."
-    )
-
-    alternatives, base_criteria, _, paper_matrix = load_reference_data()
-    corridor_nodes, corridor_transfers = load_spatial_reference_data()
-    scenario_ids, scenario_labels, _ = resolve_scenarios()
-    _ensure_session_state(scenario_ids[0])
-
-    custom_list: list[CustomCriterionSpec] = list(st.session_state["custom_criteria"])
-    active_ctx = build_active_criteria_context(
-        base_criteria,
-        paper_matrix,
-        custom_list,
-    )
-
-    # 1. Input matriks kinerja 5 x n
+def _tampilkan_editor(
+    konteks_kriteria: KriteriaAktif,
+    alternatif: list[dict[str, str]],
+) -> np.ndarray:
     st.header("Input Matriks Kinerja")
-    info_col, action_col = st.columns([4, 1])
-    total_cells = len(ALTERNATIVE_IDS) * len(active_ctx.criteria_ids)
-    with info_col:
-        if active_ctx.custom_count == 0:
+    kolom_info, kolom_tindakan = st.columns([4, 1])
+    jumlah_sel = len(ID_ALTERNATIF) * len(konteks_kriteria.id_kriteria)
+    with kolom_info:
+        if konteks_kriteria.jumlah_tambahan == 0:
             st.caption(
                 "Hanya 35 sel nilai kinerja (C1–C7 untuk A1–A5) yang dapat diubah pada "
                 "mode standar. Gunakan panel kriteria kustom di bawah untuk menambah "
@@ -622,98 +595,63 @@ def render_dashboard() -> None:
             )
         else:
             st.caption(
-                f"Mode dinamis aktif: {len(active_ctx.criteria_ids)} kriteria "
-                f"(C1–C7 + {active_ctx.custom_count} kriteria tambahan, {total_cells} sel "
+                f"Mode dinamis aktif: {len(konteks_kriteria.id_kriteria)} kriteria "
+                f"(C1–C7 + {konteks_kriteria.jumlah_tambahan} kriteria tambahan, {jumlah_sel} sel "
                 "kinerja dapat diubah). Klik Reset untuk kembali ke matriks paper 5×7 & S0."
             )
-    with action_col:
+    with kolom_tindakan:
         st.button(
             "Reset ke data paper & S0",
             key="reset_button",
-            on_click=_reset_dashboard_state,
+            on_click=_reset_dasbor,
             width="stretch",
         )
 
-    editor_key = f"performance_editor_{st.session_state['editor_version']}"
-    seed_matrix = _build_seed_matrix(active_ctx.default_matrix, active_ctx.criteria_ids)
-    base_rows = build_editor_rows(seed_matrix, alternatives, active_ctx.criteria_ids)
-    edited_rows = st.data_editor(
-        base_rows,
-        key=editor_key,
+    kunci_editor = f"performance_editor_{st.session_state['editor_version']}"
+    matriks_editor = _susun_matriks_editor(konteks_kriteria.matriks_bawaan, konteks_kriteria.id_kriteria)
+    baris_awal = susun_baris_editor(matriks_editor, alternatif, konteks_kriteria.id_kriteria)
+    baris_editor = st.data_editor(
+        baris_awal,
+        key=kunci_editor,
         hide_index=True,
         num_rows="fixed",
         disabled=["Alternatif", "Paket"],
-        column_config=_build_editor_column_config(
-            active_ctx.criteria, active_ctx.custom_rule_labels
+        column_config=_atur_kolom_editor(
+            konteks_kriteria.kriteria, konteks_kriteria.label_aturan_tambahan
         ),
         width="stretch",
     )
 
-    current_matrix = extract_matrix_from_rows(
-        edited_rows, criteria_ids=active_ctx.criteria_ids
+    return ambil_matriks_dari_baris(
+        baris_editor, id_kriteria=konteks_kriteria.id_kriteria
     )
 
-    preview_mode = st.session_state.get("map_preview_mode", "AUTO")
-    preview_alt = None if preview_mode == "AUTO" else str(preview_mode)
-    mode_filter = str(st.session_state.get("map_mode_filter", "ALL"))
 
-    snapshot = build_dashboard_snapshot(
-        current_matrix,
-        st.session_state["scenario_id"],
-        active_ctx.benefit_mask,
-        paper_matrix=paper_matrix,
-        criteria_ids=active_ctx.criteria_ids,
-        custom_rules=active_ctx.custom_rules,
-        require_positive_columns=active_ctx.require_positive_columns,
-        pairwise_matrix=(
-            active_ctx.pairwise_matrix if active_ctx.custom_count > 0 else None
-        ),
-        custom_criteria_count=active_ctx.custom_count,
-        alternatives=alternatives,
-        corridor_nodes=corridor_nodes,
-        corridor_transfers=corridor_transfers,
-        preview_alternative_id=preview_alt,
-        mode_filter=mode_filter,
-    )
-
-    if active_ctx.custom_count > 0:
-        st.warning(
-            f"Status data: Simulasi kriteria kustom (7 kriteria paper + "
-            f"{active_ctx.custom_count} kriteria tambahan)."
-        )
-    elif snapshot.is_modified:
-        st.warning("Status data: Simulasi hasil edit (berbeda dari data asli paper Tabel IV).")
-    else:
-        st.success("Status data: Data asli paper (Tabel IV).")
-
-    _render_custom_criteria_panel(
-        active_ctx.criteria,
-        active_ctx.criteria_ids,
-        current_matrix,
-        alternatives,
-    )
-
+def _tampilkan_acuan(
+    konteks_kriteria: KriteriaAktif,
+    alternatif: list[dict[str, str]],
+) -> None:
     with st.expander(
-        f"Kamus kriteria ({active_ctx.criteria_ids[0]}–{active_ctx.criteria_ids[-1]}) "
+        f"Kamus kriteria ({konteks_kriteria.id_kriteria[0]}–{konteks_kriteria.id_kriteria[-1]}) "
         "dan paket intervensi (A0, A1–A5)"
     ):
         st.dataframe(
-            build_criteria_reference_rows(
-                active_ctx.criteria,
-                custom_rule_labels=active_ctx.custom_rule_labels,
+            susun_baris_acuan_kriteria(
+                konteks_kriteria.kriteria,
+                label_aturan_tambahan=konteks_kriteria.label_aturan_tambahan,
             ),
             hide_index=True,
             width="stretch",
         )
-        alt_rows = [
+        baris_paket = [
             {
-                "Alternatif": alt["alternative"],
-                "Paket": alt["name"],
-                "Deskripsi": alt["description"],
+                "Alternatif": paket["alternative"],
+                "Paket": paket["name"],
+                "Deskripsi": paket["description"],
             }
-            for alt in alternatives
+            for paket in alternatif
         ]
-        alt_rows.insert(
+        baris_paket.insert(
             0,
             {
                 "Alternatif": "A0",
@@ -721,49 +659,53 @@ def render_dashboard() -> None:
                 "Deskripsi": "Kondisi eksisting sebagai pembanding konseptual; tidak memiliki baris kinerja.",
             },
         )
-        st.dataframe(alt_rows, hide_index=True, width="stretch")
+        st.dataframe(baris_paket, hide_index=True, width="stretch")
 
-    # 2. Skenario dan bobot AHP
+
+def _tampilkan_skenario(
+    ringkasan: RingkasanDasbor,
+    kriteria: list[dict[str, str]],
+) -> None:
     st.header("Skenario & Bobot Kriteria")
     st.selectbox(
         "Pilih skenario",
-        options=snapshot.scenario_ids,
-        format_func=lambda sid: snapshot.scenario_labels[sid],
+        options=ringkasan.id_daftar_skenario,
+        format_func=lambda kode: ringkasan.label_skenario[kode],
         key="scenario_id",
     )
     st.caption(
-        resolve_scenario_note(
-            snapshot.scenario_id,
-            criteria_ids=snapshot.criteria_ids,
+        ambil_catatan_skenario(
+            ringkasan.id_skenario,
+            id_kriteria=ringkasan.id_kriteria,
         )
     )
 
-    cr_label = (
+    label_cr = (
         "CR dasar AHP"
-        if snapshot.custom_criteria_count == 0
-        else f"CR AHP ({len(snapshot.criteria_ids)} kriteria)"
+        if ringkasan.jumlah_kriteria_tambahan == 0
+        else f"CR AHP ({len(ringkasan.id_kriteria)} kriteria)"
     )
-    cr_col, scen_col, sum_col = st.columns(3)
-    cr_col.metric(
-        cr_label,
-        f"{snapshot.baseline_cr:.4f} (aproksimasi)",
+    kolom_cr, kolom_skenario, kolom_total = st.columns(3)
+    kolom_cr.metric(
+        label_cr,
+        f"{ringkasan.cr_dasar:.4f} (aproksimasi)",
         help=(
-            f"Nilai CR aproksimasi 8 desimal: {snapshot.baseline_cr:.8f} "
-            f"(konsisten < 0.10, n = {len(snapshot.criteria_ids)}, RI = {snapshot.ahp_ri:.2f})."
+            f"Nilai CR aproksimasi 8 desimal: {ringkasan.cr_dasar:.8f} "
+            f"(konsisten < 0.10, n = {len(ringkasan.id_kriteria)}, RI = {ringkasan.ri_ahp:.2f})."
         ),
     )
-    scen_col.metric("Skenario aktif", snapshot.scenario_labels[snapshot.scenario_id])
-    sum_col.metric("Total bobot aktif", f"{float(snapshot.active_weights.sum()):.4f}")
+    kolom_skenario.metric("Skenario aktif", ringkasan.label_skenario[ringkasan.id_skenario])
+    kolom_total.metric("Total bobot aktif", f"{float(ringkasan.bobot_aktif.sum()):.4f}")
 
-    if snapshot.cr_inconsistent:
+    if ringkasan.cr_tidak_konsisten:
         st.warning(
-            f"Perhatian konsistensi AHP: CR aproksimasi = {snapshot.baseline_cr:.4f} "
+            f"Perhatian konsistensi AHP: CR aproksimasi = {ringkasan.cr_dasar:.4f} "
             "(>= 0.10). Perbandingan berpasangan kriteria tambahan belum konsisten; "
             "sesuaikan rasio perbandingan pada panel kriteria kustom agar CR < 0.10."
         )
 
-    if not snapshot.scenarios_available:
-        if snapshot.weights_is_stub:
+    if not ringkasan.skenario_tersedia:
+        if ringkasan.bobot_cadangan:
             st.warning(
                 "Modul prototype/scenarios.py (Peran 2) belum tersedia. Bobot skenario "
                 "ini sementara memakai stub bobot dasar S0 dari prototype/ahp.py."
@@ -776,36 +718,57 @@ def render_dashboard() -> None:
             )
 
     st.dataframe(
-        format_weight_rows(
-            active_ctx.criteria, snapshot.baseline_weights, snapshot.active_weights
+        format_baris_bobot(
+            kriteria, ringkasan.bobot_dasar, ringkasan.bobot_aktif
         ),
         hide_index=True,
         width="stretch",
     )
 
-    if snapshot.ahp_pairwise is not None:
+    if ringkasan.perbandingan_ahp is not None:
         with st.expander(
             f"Lihat matriks perbandingan berpasangan AHP aktif "
-            f"({len(snapshot.criteria_ids)}×{len(snapshot.criteria_ids)})"
+            f"({len(ringkasan.id_kriteria)}×{len(ringkasan.id_kriteria)})"
         ):
             st.dataframe(
-                build_ahp_matrix_rows(snapshot.ahp_pairwise, snapshot.criteria_ids),
+                susun_baris_matriks_ahp(ringkasan.perbandingan_ahp, ringkasan.id_kriteria),
                 hide_index=True,
                 width="stretch",
             )
 
-    # 3. Hasil peringkat, grafik pembanding, dan peta rekomendasi spasial
+
+def _tampilkan_peringkat(
+    hasil: HasilPeringkat, alternatif: list[dict[str, str]], label_skor: str
+) -> None:
+    seri, pesan_pemenang = format_ringkasan_pemenang(hasil, alternatif)
+    if seri:
+        st.success(pesan_pemenang)
+    else:
+        st.info(pesan_pemenang)
+    st.dataframe(
+        format_baris_peringkat(hasil, alternatif, label_skor=label_skor),
+        hide_index=True,
+        width="stretch",
+    )
+
+
+def _tampilkan_hasil(
+    ringkasan: RingkasanDasbor,
+    alternatif: list[dict[str, str]],
+    simpul_koridor: list[dict[str, Any]],
+    alur_koridor: list[dict[str, str]],
+) -> None:
     st.header("Hasil")
-    if snapshot.validation_errors:
-        error_lines = "\n".join(f"- {err}" for err in snapshot.validation_errors)
-        st.error(f"Input matriks kinerja tidak valid:\n{error_lines}")
+    if ringkasan.kesalahan_validasi:
+        daftar_kesalahan = "\n".join(f"- {kesalahan}" for kesalahan in ringkasan.kesalahan_validasi)
+        st.error(f"Input matriks kinerja tidak valid:\n{daftar_kesalahan}")
         st.info(
             "Tabel peringkat TOPSIS/SAW, grafik perbandingan, dan peta rekomendasi "
             "disembunyikan sampai seluruh sel kinerja valid."
         )
         return
 
-    if snapshot.ranking_is_stub:
+    if ringkasan.peringkat_cadangan:
         st.warning(
             "Mode Pratinjau (Stub): modul prototype/ranking.py (Peran 3) belum tersedia. "
             "Skor dan peringkat sementara menampilkan data acuan fixture "
@@ -813,45 +776,19 @@ def render_dashboard() -> None:
             "sampai ranking.py digabungkan."
         )
 
-    col_topsis, col_saw = st.columns(2)
-    with col_topsis:
+    kolom_topsis, kolom_saw = st.columns(2)
+    with kolom_topsis:
         st.subheader("TOPSIS (Metode Utama)")
-        if snapshot.topsis is not None:
-            is_tie, banner_text = format_top_banner(snapshot.topsis, alternatives)
-            if is_tie:
-                st.success(banner_text)
-            else:
-                st.info(banner_text)
-            st.dataframe(
-                format_ranking_rows(
-                    snapshot.topsis,
-                    alternatives,
-                    score_label="Skor TOPSIS",
-                ),
-                hide_index=True,
-                width="stretch",
-            )
+        if ringkasan.topsis is not None:
+            _tampilkan_peringkat(ringkasan.topsis, alternatif, "Skor TOPSIS")
 
-    with col_saw:
+    with kolom_saw:
         st.subheader("SAW (Pembanding Antarmetode)")
-        if snapshot.saw is not None:
-            is_tie, banner_text = format_top_banner(snapshot.saw, alternatives)
-            if is_tie:
-                st.success(banner_text)
-            else:
-                st.info(banner_text)
-            st.dataframe(
-                format_ranking_rows(
-                    snapshot.saw,
-                    alternatives,
-                    score_label="Skor SAW",
-                ),
-                hide_index=True,
-                width="stretch",
-            )
+        if ringkasan.saw is not None:
+            _tampilkan_peringkat(ringkasan.saw, alternatif, "Skor SAW")
         else:
             st.info(
-                f"Skor SAW untuk {snapshot.scenario_labels[snapshot.scenario_id]} belum "
+                f"Skor SAW untuk {ringkasan.label_skenario[ringkasan.id_skenario]} belum "
                 "tersedia pada fixture acuan (hanya memuat SAW S0). Perhitungan SAW "
                 "untuk semua skenario aktif otomatis setelah prototype/ranking.py terhubung."
             )
@@ -861,37 +798,106 @@ def render_dashboard() -> None:
         "Kedua seri dihitung menggunakan matriks kinerja yang sedang tampil di editor "
         "sehingga pengaruh perubahan bobot terisolasi pada matriks yang sama."
     )
-    if snapshot.s0_topsis is not None and snapshot.topsis is not None:
-        chart_rows, chart_series = build_comparison_chart_rows(
-            snapshot.s0_topsis,
-            snapshot.topsis,
-            snapshot.scenario_id,
-            snapshot.scenario_labels,
+    if ringkasan.topsis_s0 is not None and ringkasan.topsis is not None:
+        baris_grafik, seri_grafik = susun_baris_grafik_pembanding(
+            ringkasan.topsis_s0,
+            ringkasan.topsis,
+            ringkasan.id_skenario,
+            ringkasan.label_skenario,
         )
         st.bar_chart(
-            chart_rows,
+            baris_grafik,
             x="Alternatif",
-            y=chart_series,
+            y=seri_grafik,
             y_label="Skor TOPSIS",
             stack=False,
         )
-        if snapshot.scenario_id == "S0":
+        if ringkasan.id_skenario == "S0":
             st.caption(
                 "Skenario aktif saat ini adalah S0 · Dasar. Pilih S1–S3 untuk melihat "
                 "perbandingan langsung terhadap S0."
             )
 
-    if snapshot.spatial is not None and snapshot.topsis is not None:
+    if ringkasan.peta is not None and ringkasan.topsis is not None:
         st.divider()
-        _render_spatial_section(
-            snapshot.spatial,
-            snapshot.topsis.scores,
-            snapshot.topsis.ranks,
-            alternatives,
-            corridor_nodes,
-            corridor_transfers,
+        _tampilkan_peta(
+            ringkasan.peta,
+            ringkasan.topsis.skor,
+            ringkasan.topsis.peringkat,
+            alternatif,
+            simpul_koridor,
+            alur_koridor,
         )
 
 
+def tampilkan_dasbor() -> None:
+    st.set_page_config(page_title="DSS Mobilitas Jatinangor", layout="wide")
+    st.title("DSS Mobilitas Jatinangor")
+    st.caption(
+        "Dashboard lokal untuk membandingkan lima paket intervensi mobilitas (A1–A5) "
+        "di koridor pendidikan tinggi Jatinangor pada tujuh kriteria baku (C1–C7) "
+        "serta kriteria tambahan opsional (AHP diperluas). Matriks kinerja default "
+        "bersifat sintetis dari Tabel IV Paper UTS; hasil merupakan ilustrasi "
+        "sensitivitas model, bukan rekomendasi kebijakan atau bukti lapangan."
+    )
+
+    alternatif, kriteria_dasar, _, matriks_paper = muat_data_acuan()
+    simpul_koridor, alur_koridor = muat_data_acuan_peta()
+    id_daftar_skenario, _, _ = ambil_skenario()
+    _siapkan_sesi(id_daftar_skenario[0])
+
+    kriteria_tambahan: list[KriteriaTambahan] = list(st.session_state["custom_criteria"])
+    konteks_kriteria = susun_kriteria_aktif(
+        kriteria_dasar,
+        matriks_paper,
+        kriteria_tambahan,
+    )
+    matriks_tampil = _tampilkan_editor(konteks_kriteria, alternatif)
+
+    mode_pratinjau = st.session_state.get("map_preview_mode", "AUTO")
+    paket_pratinjau = None if mode_pratinjau == "AUTO" else str(mode_pratinjau)
+    filter_moda = str(st.session_state.get("map_mode_filter", "ALL"))
+
+    ringkasan = susun_ringkasan_dasbor(
+        matriks_tampil,
+        st.session_state["scenario_id"],
+        konteks_kriteria.penanda_manfaat,
+        matriks_paper=matriks_paper,
+        id_kriteria=konteks_kriteria.id_kriteria,
+        aturan_tambahan=konteks_kriteria.aturan_tambahan,
+        kolom_wajib_positif=konteks_kriteria.kolom_wajib_positif,
+        matriks_perbandingan=(
+            konteks_kriteria.matriks_perbandingan if konteks_kriteria.jumlah_tambahan > 0 else None
+        ),
+        jumlah_kriteria_tambahan=konteks_kriteria.jumlah_tambahan,
+        alternatif=alternatif,
+        simpul_koridor=simpul_koridor,
+        alur_koridor=alur_koridor,
+        id_pratinjau_alternatif=paket_pratinjau,
+        filter_moda=filter_moda,
+    )
+
+    if konteks_kriteria.jumlah_tambahan > 0:
+        st.warning(
+            f"Status data: Simulasi kriteria kustom (7 kriteria paper + "
+            f"{konteks_kriteria.jumlah_tambahan} kriteria tambahan)."
+        )
+    elif ringkasan.matriks_diubah:
+        st.warning("Status data: Simulasi hasil edit (berbeda dari data asli paper Tabel IV).")
+    else:
+        st.success("Status data: Data asli paper (Tabel IV).")
+
+    _tampilkan_panel_kriteria_tambahan(
+        konteks_kriteria.kriteria,
+        konteks_kriteria.id_kriteria,
+        matriks_tampil,
+        alternatif,
+    )
+
+    _tampilkan_acuan(konteks_kriteria, alternatif)
+    _tampilkan_skenario(ringkasan, konteks_kriteria.kriteria)
+    _tampilkan_hasil(ringkasan, alternatif, simpul_koridor, alur_koridor)
+
+
 if __name__ == "__main__":
-    render_dashboard()
+    tampilkan_dasbor()

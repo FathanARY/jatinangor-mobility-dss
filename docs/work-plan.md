@@ -4,6 +4,8 @@ Dokumen ini menjelaskan **siapa mengerjakan apa, dan di titik mana pekerjaan sat
 
 Baca dulu: [model-reference.md](model-reference.md) untuk rumus dan aturan validasi, [AGENTS.md](../AGENTS.md) untuk aturan main repo.
 
+Contoh kode dan status di bawah merekam rencana awal. Nama fungsi terkini tersedia di bagian *Team handoffs* pada [acuan model](model-reference.md#team-handoffs).
+
 ---
 
 ## 1. Jawaban singkat: memang sedikit yang saling menunggu
