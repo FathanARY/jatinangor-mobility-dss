@@ -11,3 +11,4 @@ htmlcov/
 .env.*
 !.env.example
 **/.streamlit/secrets.toml
+local_profiles/

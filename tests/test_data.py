@@ -11,14 +11,19 @@ import pytest
 from prototype.data import (
     ID_ALTERNATIF,
     ID_KRITERIA,
+    ID_SIMPUL,
+    KOLOM_KONDISI_SIMPUL,
     CSV_KINERJA_BAWAAN,
     buat_penanda_manfaat,
     muat_alternatif,
     muat_penanda_manfaat,
     muat_kriteria,
     muat_kinerja,
+    muat_kondisi_simpul,
     reset_kinerja,
+    reset_kondisi_simpul,
     validasi_kinerja,
+    validasi_kondisi_simpul,
 )
 
 KINERJA_PAPER = np.array(
@@ -490,3 +495,76 @@ def test_validasi_kembalikan_pesan_untuk_integer_overflow() -> None:
 
     assert len(kesalahan) == 1
     assert "5x7" in kesalahan[0]
+
+
+def test_muat_kondisi_simpul_mengembalikan_dua_belas_titik() -> None:
+    kondisi = muat_kondisi_simpul()
+
+    assert tuple(kondisi.keys()) == ID_SIMPUL
+    for id_simpul in ID_SIMPUL:
+        assert tuple(kondisi[id_simpul].keys()) == KOLOM_KONDISI_SIMPUL
+        for nilai in kondisi[id_simpul].values():
+            assert isinstance(nilai, float)
+            assert 1.0 <= nilai <= 5.0
+
+
+def test_muat_kondisi_simpul_terima_utf8_bom_dan_reset(tmp_path: Path) -> None:
+    berkas = tmp_path / "kondisi_bom.csv"
+    baris = [
+        "node_id," + ",".join(KOLOM_KONDISI_SIMPUL),
+        *[f"{id_simpul},1,2.5,3,4.5,5" for id_simpul in ID_SIMPUL],
+    ]
+    berkas.write_text("\n".join(baris) + "\n", encoding="utf-8-sig")
+
+    kondisi = reset_kondisi_simpul(berkas)
+
+    assert kondisi["N1"]["congestion_score"] == 1.0
+    assert kondisi["N12"]["implementation_complexity"] == 5.0
+
+
+def test_muat_kondisi_simpul_menolak_urutan_salah_dan_kolom_hilang(tmp_path: Path) -> None:
+    urutan_salah = tmp_path / "urutan_salah.csv"
+    baris = [
+        "node_id," + ",".join(KOLOM_KONDISI_SIMPUL),
+        "N2,3,3,3,3,3",
+        "N1,3,3,3,3,3",
+        *[f"N{nomor},3,3,3,3,3" for nomor in range(3, 13)],
+    ]
+    urutan_salah.write_text("\n".join(baris) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="Urutan ID salah"):
+        muat_kondisi_simpul(urutan_salah)
+
+    kolom_hilang = tmp_path / "kolom_hilang.csv"
+    baris_kurang = [
+        "node_id,congestion_score",
+        *[f"{id_simpul},3" for id_simpul in ID_SIMPUL],
+    ]
+    kolom_hilang.write_text("\n".join(baris_kurang) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="pedestrian_conflict_score"):
+        muat_kondisi_simpul(kolom_hilang)
+
+
+def test_validasi_kondisi_simpul_bawaan_valid_dan_menolak_hostile() -> None:
+    kondisi = muat_kondisi_simpul()
+    assert validasi_kondisi_simpul(kondisi) == []
+
+    assert validasi_kondisi_simpul(["bukan", "mapping"])
+
+    kondisi["N5"]["congestion_score"] = 5.5
+    kondisi["N8"]["feeder_gap_score"] = 0.5
+    kondisi["N1"]["implementation_complexity"] = float("nan")
+    kondisi["N2"]["dropoff_disorder_score"] = True
+    kondisi["N3"]["pedestrian_conflict_score"] = 10**400
+    kondisi["N4"]["congestion_score"] = 1 + 2j
+
+    kesalahan = validasi_kondisi_simpul(kondisi)
+    teks = " | ".join(kesalahan)
+
+    assert "N5, congestion_score" in teks
+    assert "N8, feeder_gap_score" in teks
+    assert "N1, implementation_complexity" in teks
+    assert "N2, dropoff_disorder_score" in teks
+    assert "N3, pedestrian_conflict_score" in teks
+    assert "N4, congestion_score" in teks

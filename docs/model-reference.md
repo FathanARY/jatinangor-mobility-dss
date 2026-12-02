@@ -55,6 +55,22 @@ Pure Python with NumPy only; it never imports Streamlit and holds no mutable glo
 | `muat_kinerja(jalur_csv=CSV_KINERJA_BAWAAN)` | `np.ndarray` of `float`, shape `(5, 7)`, rows A1–A5, columns C1–C7 |
 | `validasi_kinerja(matriks)` | `list[str]`; empty means valid |
 | `reset_kinerja()` | fresh copy of the paper matrix |
+| `muat_kondisi_simpul(jalur_csv=CSV_KONDISI_SIMPUL_BAWAAN)` | `dict[str, dict[str, float]]` keyed by `N1`–`N12` for 5 condition columns (`1–5`) |
+| `validasi_kondisi_simpul(kondisi_per_simpul)` | `list[str]`; empty means valid (checks `N1`–`N12`, 5 columns, finite `1–5`) |
+| `reset_kondisi_simpul(jalur_csv=CSV_KONDISI_SIMPUL_BAWAAN)` | fresh copy of default node conditions from `data/corridor_node_conditions.csv` |
+
+### Role 1 profile persistence (`prototype/profiles.py`)
+
+Pure Python with NumPy and stdlib only; it never imports Streamlit and holds no mutable global state. Uses versioned JSON schema (`VERSI_SKEMA_PROFIL = 1`) covering `scenario_id`, `matrix`, `custom_criteria`, `base_pairwise`, and `node_conditions`.
+
+| Function | Returns |
+| --- | --- |
+| `buat_data_profil(...)` | `dict` matching schema v1 (`list` matrices at full float precision) |
+| `validasi_data_profil(data_profil)` | `list[str]`; empty means valid (never raises) |
+| `serialisasi_profil_json(data_profil)` | validated UTF-8 JSON string (`allow_nan=False`); raises `ValueError` if invalid |
+| `urai_profil_json(sumber)` | `(profil_siap, [])` with NumPy arrays restored, or `(None, errors)` |
+| `simpan_profil_lokal(data_profil, jalur_berkas)` | writes validated JSON to disk and returns `Path` |
+| `muat_profil_lokal(jalur_berkas)` | `(profil_siap, [])` or `(None, errors)` |
 
 Two behaviours the dashboard depends on:
 
