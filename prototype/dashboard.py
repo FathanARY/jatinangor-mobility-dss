@@ -67,6 +67,14 @@ LABEL_ATURAN_KRITERIA: dict[str, str] = {
     "C7": "1–5 (boleh pecahan)",
 }
 
+LABEL_SKOR_KONDISI_SIMPUL: tuple[tuple[str, str], ...] = (
+    ("congestion_score", "Kemacetan"),
+    ("pedestrian_conflict_score", "Konflik pejalan kaki"),
+    ("dropoff_disorder_score", "Ketidakteraturan antar-jemput"),
+    ("feeder_gap_score", "Kesenjangan layanan angkutan pengumpan"),
+    ("implementation_complexity", "Kerumitan pelaksanaan"),
+)
+
 PILIHAN_SKALA_SAATY: tuple[tuple[str, float], ...] = (
     ("1/9 · Mutlak lebih rendah", 1.0 / 9.0),
     ("1/7 · Sangat lebih rendah", 1.0 / 7.0),
@@ -223,6 +231,21 @@ def muat_data_acuan_peta() -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         id_simpul_valid=[str(simpul["node_id"]) for simpul in daftar_simpul]
     )
     return daftar_simpul, alur
+
+
+def susun_baris_editor_kondisi_simpul(
+    simpul_koridor: Sequence[Mapping[str, Any]],
+    kondisi_per_simpul: Mapping[str, Mapping[str, float]],
+) -> list[dict[str, str | float | None]]:
+    daftar_baris = []
+    for simpul in simpul_koridor:
+        kode = str(simpul["node_id"])
+        nilai_simpul = kondisi_per_simpul.get(kode, {})
+        baris: dict[str, str | float | None] = {"node_id": kode, "name": str(simpul["name"])}
+        for kolom, _ in LABEL_SKOR_KONDISI_SIMPUL:
+            baris[kolom] = nilai_simpul.get(kolom)
+        daftar_baris.append(baris)
+    return daftar_baris
 
 
 def buat_kriteria_tambahan(

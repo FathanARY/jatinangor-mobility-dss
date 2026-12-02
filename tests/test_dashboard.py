@@ -12,6 +12,8 @@ from prototype.dashboard import (
     HasilPeringkat,
     _normalkan_hasil_metode,
     susun_baris_grafik_pembanding,
+    susun_baris_editor_kondisi_simpul,
+    susun_kriteria_aktif,
     susun_ringkasan_dasbor,
     susun_baris_editor,
     ambil_matriks_dari_baris,
@@ -21,8 +23,10 @@ from prototype.dashboard import (
     matriks_berubah,
     muat_acuan_peringkat,
     muat_data_acuan,
+    muat_data_acuan_peta,
     ambil_catatan_skenario,
 )
+from prototype.ahp import muat_matriks_perbandingan
 from prototype.data import ID_ALTERNATIF, reset_kinerja, validasi_kinerja
 
 
@@ -52,6 +56,47 @@ def test_baris_editor_kembali_ke_matriks() -> None:
     assert matriks_hasil.shape == (5, 7)
     assert matriks_hasil.dtype == float
     assert np.array_equal(matriks_hasil, matriks_paper)
+
+
+def test_baris_editor_kondisi_mengikuti_urutan_simpul() -> None:
+    simpul, _ = muat_data_acuan_peta()
+    kondisi = {"N5": {"congestion_score": 4.5, "pedestrian_conflict_score": 2.0}}
+    baris = susun_baris_editor_kondisi_simpul(simpul, kondisi)
+
+    assert [entri["node_id"] for entri in baris] == [f"N{nomor}" for nomor in range(1, 13)]
+    assert list(baris[0]) == [
+        "node_id", "name", "congestion_score", "pedestrian_conflict_score",
+        "dropoff_disorder_score", "feeder_gap_score", "implementation_complexity",
+    ]
+    assert baris[0]["congestion_score"] is None
+    assert baris[4]["name"] == simpul[4]["name"]
+    assert baris[4]["congestion_score"] == 4.5
+    assert baris[4]["pedestrian_conflict_score"] == 2.0
+    assert baris[4]["implementation_complexity"] is None
+
+
+def test_ringkasan_memakai_perbandingan_dasar_yang_disunting() -> None:
+    _, kriteria, penanda_manfaat, matriks_paper = muat_data_acuan()
+    perbandingan_paper = muat_matriks_perbandingan()
+    perbandingan_edit = perbandingan_paper.copy()
+    perbandingan_edit[0, 1] = 7.0
+    perbandingan_edit[1, 0] = 1.0 / 7.0
+    konteks = susun_kriteria_aktif(kriteria, matriks_paper, perbandingan_dasar=perbandingan_edit)
+    dasar = susun_ringkasan_dasbor(matriks_paper, "S1", penanda_manfaat)
+    edit = susun_ringkasan_dasbor(
+        matriks_paper,
+        "S1",
+        penanda_manfaat,
+        matriks_perbandingan=konteks.matriks_perbandingan,
+    )
+
+    assert np.array_equal(edit.perbandingan_ahp, perbandingan_edit)
+    assert edit.perbandingan_ahp[1, 3] == 0.333
+    assert not np.allclose(edit.bobot_aktif, dasar.bobot_aktif)
+    assert edit.cr_dasar != dasar.cr_dasar
+    assert not np.allclose(edit.topsis.skor, dasar.topsis.skor)
+    assert not np.allclose(edit.saw.skor, dasar.saw.skor)
+    assert np.array_equal(muat_matriks_perbandingan(), perbandingan_paper)
 
 
 def test_sel_kosong_menjadi_nan() -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import combinations
 from pathlib import Path
 import sys
 from typing import Any
@@ -12,8 +13,10 @@ AKAR_REPO = Path(__file__).resolve().parents[1]
 if str(AKAR_REPO) not in sys.path:
     sys.path.insert(0, str(AKAR_REPO))
 
+from prototype import ahp
 from prototype.dashboard import (
     LABEL_ATURAN_KRITERIA,
+    LABEL_SKOR_KONDISI_SIMPUL,
     NILAI_BAWAAN_ATURAN_KUSTOM,
     LABEL_ATURAN_KUSTOM,
     JUMLAH_MAKSIMUM_KRITERIA,
@@ -25,6 +28,7 @@ from prototype.dashboard import (
     RingkasanDasbor,
     susun_kriteria_aktif,
     susun_baris_matriks_ahp,
+    susun_baris_editor_kondisi_simpul,
     susun_baris_grafik_pembanding,
     susun_baris_acuan_kriteria,
     buat_kriteria_tambahan,
@@ -42,7 +46,7 @@ from prototype.dashboard import (
     cari_label_saaty,
     perbarui_perbandingan_kriteria_tambahan,
 )
-from prototype.data import ID_ALTERNATIF
+from prototype.data import ID_ALTERNATIF, ID_KRITERIA
 from prototype.spatial import (
     MODA_TRANSPORTASI,
     RekomendasiSpasial,
@@ -63,6 +67,9 @@ def _nilai_awal_sesi(skenario_bawaan: str) -> dict[str, Any]:
         "next_custom_index": 8,
         "saved_columns": None,
         "custom_form_errors": [],
+        "base_pairwise": None,
+        "node_conditions": {},
+        "map_view_mode": "Koridor",
         "map_preview_mode": "AUTO",
         "map_mode_filter": "ALL",
         "selected_map_node": None,
@@ -85,6 +92,7 @@ def _ganti_versi_editor() -> None:
 def _reset_dasbor() -> None:
     _ganti_versi_editor()
     st.session_state.update(_nilai_awal_sesi("S0"))
+    st.session_state.pop("base_pairwise_pair", None)
     st.session_state.pop("inspect_node_radio", None)
 
 
@@ -155,7 +163,7 @@ def _tampilkan_panel_kriteria_tambahan(
         expanded=bool(st.session_state.get("custom_form_errors")),
     ):
         st.caption(
-            "Kriteria C1–C7 tetap mengacu Paper UTS. Anda dapat menambahkan hingga "
+            "Acuan awal C1–C7 mengikuti Paper UTS. Anda dapat menambahkan hingga "
             f"{JUMLAH_MAKSIMUM_KRITERIA - 7} kriteria tambahan (maksimal total {JUMLAH_MAKSIMUM_KRITERIA} kriteria) "
             "beserta perbandingan berpasangan skala Saaty terhadap kriteria yang ada; "
             "bobot AHP dan CR aproksimasi (RI Saaty) dihitung ulang secara otomatis."
@@ -464,6 +472,15 @@ def _tampilkan_peta(
     )
 
     nama_per_paket = {paket["alternative"]: paket["name"] for paket in alternatif}
+    st.radio(
+        "Mode peta",
+        options=("Koridor", "Per Titik"),
+        format_func=lambda mode: f"Mode {mode}",
+        key="map_view_mode",
+        horizontal=True,
+        disabled=True,
+        help="Mode Per Titik aktif setelah mesin rekomendasi terintegrasi.",
+    )
     pilihan_pratinjau = ("AUTO", *ID_ALTERNATIF)
     st.radio(
         "Tampilan paket pada peta",
@@ -663,6 +680,84 @@ def _tampilkan_acuan(
         st.dataframe(baris_paket, hide_index=True, width="stretch")
 
 
+def _tampilkan_panel_profil() -> None:
+    with st.expander("Profil simulasi"):
+        st.caption("Kontrol profil aktif setelah modul simpan dan muat terintegrasi.")
+        kolom_simpan, kolom_unduh = st.columns(2)
+        kolom_simpan.button("Simpan Profil Lokal", width="stretch", disabled=True)
+        kolom_unduh.download_button(
+            "Unduh .json",
+            data=b"",
+            file_name="profil-dss.json",
+            mime="application/json",
+            width="stretch",
+            disabled=True,
+        )
+        st.file_uploader("Unggah .json", type="json", disabled=True)
+
+
+def _tampilkan_editor_kondisi_simpul(simpul_koridor: list[dict[str, Any]]) -> None:
+    with st.expander("Kondisi 12 Titik (N1–N12)", on_change="rerun") as panel:
+        if not panel.open:
+            return
+
+        st.caption("Kolom skor 1–5 dapat diedit setelah data kondisi titik terintegrasi.")
+        baris = susun_baris_editor_kondisi_simpul(
+            simpul_koridor,
+            st.session_state["node_conditions"],
+        )
+        konfigurasi = {"node_id": "ID titik", "name": "Nama titik"}
+        for kolom, label in LABEL_SKOR_KONDISI_SIMPUL:
+            konfigurasi[kolom] = st.column_config.NumberColumn(label, min_value=1, max_value=5)
+        st.data_editor(
+            baris,
+            column_config=konfigurasi,
+            hide_index=True,
+            num_rows="fixed",
+            width="stretch",
+            disabled=True,
+        )
+
+
+def _tampilkan_editor_pairwise(matriks_perbandingan: np.ndarray) -> None:
+    jumlah_kriteria = len(ID_KRITERIA)
+    perbandingan_dasar = matriks_perbandingan[:jumlah_kriteria, :jumlah_kriteria]
+    perbarui_sel = getattr(ahp, "perbarui_sel_perbandingan", None)
+    with st.expander("Edit Pairwise AHP C1–C7"):
+        if perbarui_sel is None:
+            st.caption("Pengeditan aktif setelah modul AHP terintegrasi.")
+        kolom_pasangan, kolom_rasio = st.columns([2, 1])
+        baris, kolom = kolom_pasangan.selectbox(
+            "Pasangan kriteria",
+            options=tuple(combinations(range(jumlah_kriteria), 2)),
+            format_func=lambda pasangan: f"{ID_KRITERIA[pasangan[0]]} terhadap {ID_KRITERIA[pasangan[1]]}",
+            key="base_pairwise_pair",
+        )
+        nilai_awal = float(perbandingan_dasar[baris, kolom])
+        nilai = kolom_rasio.number_input(
+            "Rasio kepentingan",
+            min_value=0.0,
+            value=nilai_awal,
+            step=0.001,
+            format="%.6f",
+            help="Rasio positif. Mengubah nilai juga memperbarui sel kebalikannya.",
+            key=f"base_pairwise_value_{st.session_state['editor_version']}_{baris}_{kolom}",
+            disabled=perbarui_sel is None,
+        )
+        if perbarui_sel is None or nilai == nilai_awal:
+            return
+        if nilai is None:
+            st.error("Isi rasio kepentingan untuk pasangan ini.")
+            return
+        try:
+            perbandingan_baru = perbarui_sel(perbandingan_dasar, baris, kolom, nilai)
+        except ValueError as kesalahan:
+            st.error(str(kesalahan))
+        else:
+            st.session_state["base_pairwise"] = perbandingan_baru
+            st.rerun()
+
+
 def _tampilkan_skenario(
     ringkasan: RingkasanDasbor,
     kriteria: list[dict[str, str]],
@@ -701,8 +796,7 @@ def _tampilkan_skenario(
     if ringkasan.cr_tidak_konsisten:
         st.warning(
             f"Perhatian konsistensi AHP: CR aproksimasi = {ringkasan.cr_dasar:.4f} "
-            "(>= 0.10). Perbandingan berpasangan kriteria tambahan belum konsisten; "
-            "sesuaikan rasio perbandingan pada panel kriteria kustom agar CR < 0.10."
+            "(>= 0.10). Sesuaikan rasio perbandingan berpasangan agar CR < 0.10."
         )
 
     if not ringkasan.skenario_tersedia:
@@ -848,10 +942,12 @@ def tampilkan_dasbor() -> None:
     _siapkan_sesi(id_daftar_skenario[0])
 
     kriteria_tambahan: list[KriteriaTambahan] = list(st.session_state["custom_criteria"])
+    perbandingan_dasar = st.session_state["base_pairwise"]
     konteks_kriteria = susun_kriteria_aktif(
         kriteria_dasar,
         matriks_paper,
         kriteria_tambahan,
+        perbandingan_dasar=perbandingan_dasar,
     )
     matriks_tampil = _tampilkan_editor(konteks_kriteria, alternatif)
 
@@ -868,7 +964,9 @@ def tampilkan_dasbor() -> None:
         aturan_tambahan=konteks_kriteria.aturan_tambahan,
         kolom_wajib_positif=konteks_kriteria.kolom_wajib_positif,
         matriks_perbandingan=(
-            konteks_kriteria.matriks_perbandingan if konteks_kriteria.jumlah_tambahan > 0 else None
+            konteks_kriteria.matriks_perbandingan
+            if konteks_kriteria.jumlah_tambahan > 0 or perbandingan_dasar is not None
+            else None
         ),
         jumlah_kriteria_tambahan=konteks_kriteria.jumlah_tambahan,
         alternatif=alternatif,
@@ -894,9 +992,12 @@ def tampilkan_dasbor() -> None:
         matriks_tampil,
         alternatif,
     )
+    _tampilkan_panel_profil()
+    _tampilkan_editor_kondisi_simpul(simpul_koridor)
 
     _tampilkan_acuan(konteks_kriteria, alternatif)
     _tampilkan_skenario(ringkasan, konteks_kriteria.kriteria)
+    _tampilkan_editor_pairwise(konteks_kriteria.matriks_perbandingan)
     _tampilkan_hasil(ringkasan, alternatif, simpul_koridor, alur_koridor)
 
 
