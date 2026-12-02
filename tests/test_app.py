@@ -208,8 +208,10 @@ def alur_integrasi_lengkap() -> None:
     assert len(dasbor.get("deck_gl_json_chart")) == 1
     assert len(dasbor.dataframe) == 9
 
+    opsi_peta_awal = dasbor.radio(key="map_preview_mode").options
     dasbor.selectbox[0].set_value("S1").run()
     assert not dasbor.exception
+    assert dasbor.radio(key="map_preview_mode").options == opsi_peta_awal
     assert any(
         "Trotoar dan tempat menyeberang" in pesan.value and "0.6138" in pesan.value
         for pesan in dasbor.info
