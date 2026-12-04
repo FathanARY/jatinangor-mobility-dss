@@ -8,11 +8,23 @@ import numpy as np
 
 ID_ALTERNATIF: tuple[str, ...] = ("A1", "A2", "A3", "A4", "A5")
 ID_KRITERIA: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5", "C6", "C7")
+ID_SIMPUL: tuple[str, ...] = (
+    "N1", "N2", "N3", "N4", "N5", "N6",
+    "N7", "N8", "N9", "N10", "N11", "N12",
+)
+KOLOM_KONDISI_SIMPUL: tuple[str, ...] = (
+    "congestion_score",
+    "pedestrian_conflict_score",
+    "dropoff_disorder_score",
+    "feeder_gap_score",
+    "implementation_complexity",
+)
 
 DIREKTORI_DATA: Path = Path(__file__).resolve().parents[1] / "data"
 CSV_ALTERNATIF_BAWAAN: Path = DIREKTORI_DATA / "alternatives.csv"
 CSV_KRITERIA_BAWAAN: Path = DIREKTORI_DATA / "criteria.csv"
 CSV_KINERJA_BAWAAN: Path = DIREKTORI_DATA / "performance.csv"
+CSV_KONDISI_SIMPUL_BAWAAN: Path = DIREKTORI_DATA / "corridor_node_conditions.csv"
 
 _ARAH_VALID: frozenset[str] = frozenset({"benefit", "cost"})
 
@@ -365,9 +377,116 @@ def reset_kinerja(
     return muat_kinerja(jalur_csv)
 
 
+def _ubah_ke_angka_simpul(nilai_mentah: object) -> tuple[float | None, bool]:
+    if isinstance(nilai_mentah, bool) or nilai_mentah is None:
+        return None, False
+    if isinstance(nilai_mentah, complex):
+        return None, False
+    try:
+        angka = float(nilai_mentah)
+    except (TypeError, ValueError, OverflowError):
+        return None, False
+    if not np.isfinite(angka):
+        return None, False
+    return angka, True
+
+
+def muat_kondisi_simpul(
+    jalur_csv: Path | str = CSV_KONDISI_SIMPUL_BAWAAN,
+) -> dict[str, dict[str, float]]:
+    jalur = Path(jalur_csv)
+    daftar_baris = _baca_baris_csv(jalur, kolom_kunci="node_id")
+
+    daftar_id = [(baris.get("node_id") or "").strip() for baris in daftar_baris]
+    _periksa_urutan_id(daftar_id, ID_SIMPUL, nama_berkas=jalur.name)
+
+    kolom_kurang = [
+        kolom for kolom in KOLOM_KONDISI_SIMPUL if kolom not in daftar_baris[0]
+    ]
+    if kolom_kurang:
+        raise ValueError(
+            f"Kolom {', '.join(kolom_kurang)} tidak ada pada berkas {jalur.name}."
+        )
+
+    hasil: dict[str, dict[str, float]] = {}
+    for id_simpul, baris in zip(daftar_id, daftar_baris):
+        skor_simpul: dict[str, float] = {}
+        for kolom in KOLOM_KONDISI_SIMPUL:
+            nilai_mentah = baris.get(kolom)
+            if nilai_mentah is None or nilai_mentah.strip() == "":
+                raise ValueError(
+                    f"Nilai kosong pada sel ({id_simpul}, {kolom}) berkas {jalur.name}."
+                )
+            try:
+                nilai = float(nilai_mentah)
+            except ValueError as penyebab:
+                raise ValueError(
+                    f"Nilai bukan angka pada sel ({id_simpul}, {kolom}): {nilai_mentah!r}."
+                ) from penyebab
+            if not np.isfinite(nilai) or not 1.0 <= nilai <= 5.0:
+                raise ValueError(
+                    f"{id_simpul}, {kolom} harus di antara 1 dan 5 (diterima {nilai!r})."
+                )
+            skor_simpul[kolom] = nilai
+        hasil[id_simpul] = skor_simpul
+
+    return hasil
+
+
+def validasi_kondisi_simpul(
+    kondisi_per_simpul: Mapping[str, Mapping[str, object]],
+) -> list[str]:
+    if not isinstance(kondisi_per_simpul, Mapping):
+        return ["Data kondisi 12 titik harus berupa pemetaan per ID simpul (N1–N12)."]
+
+    pesan_kesalahan: list[str] = []
+    simpul_tak_dikenal = [
+        str(kunci) for kunci in kondisi_per_simpul if str(kunci) not in ID_SIMPUL
+    ]
+    if simpul_tak_dikenal:
+        pesan_kesalahan.append(
+            f"ID simpul tidak dikenal pada kondisi titik: {', '.join(simpul_tak_dikenal)}."
+        )
+
+    for id_simpul in ID_SIMPUL:
+        entri = kondisi_per_simpul.get(id_simpul)
+        if not isinstance(entri, Mapping):
+            pesan_kesalahan.append(
+                f"Data kondisi untuk simpul {id_simpul} tidak ditemukan atau tidak valid."
+            )
+            continue
+
+        for kolom in KOLOM_KONDISI_SIMPUL:
+            if kolom not in entri:
+                pesan_kesalahan.append(
+                    f"Kolom {kolom} belum diisi pada simpul {id_simpul}."
+                )
+                continue
+            angka, valid = _ubah_ke_angka_simpul(entri[kolom])
+            if not valid or angka is None:
+                pesan_kesalahan.append(
+                    f"{id_simpul}, {kolom} harus berupa angka hingga."
+                )
+                continue
+            if not 1.0 <= angka <= 5.0:
+                pesan_kesalahan.append(
+                    f"{id_simpul}, {kolom} harus di antara 1 dan 5 (diterima {angka:g})."
+                )
+
+    return pesan_kesalahan
+
+
+def reset_kondisi_simpul(
+    jalur_csv: Path | str = CSV_KONDISI_SIMPUL_BAWAAN,
+) -> dict[str, dict[str, float]]:
+    return muat_kondisi_simpul(jalur_csv)
+
+
 __all__ = [
     "ID_ALTERNATIF",
     "ID_KRITERIA",
+    "ID_SIMPUL",
+    "KOLOM_KONDISI_SIMPUL",
     "NILAI_BAWAAN_ATURAN_KUSTOM",
     "LABEL_ATURAN_KUSTOM",
     "SPESIFIKASI_ATURAN_KUSTOM",
@@ -375,13 +494,17 @@ __all__ = [
     "CSV_ALTERNATIF_BAWAAN",
     "CSV_KRITERIA_BAWAAN",
     "CSV_KINERJA_BAWAAN",
+    "CSV_KONDISI_SIMPUL_BAWAAN",
     "buat_penanda_manfaat",
     "muat_alternatif",
     "muat_penanda_manfaat",
     "muat_kriteria",
     "muat_kinerja",
+    "muat_kondisi_simpul",
     "reset_kinerja",
+    "reset_kondisi_simpul",
     "ambil_spesifikasi_aturan",
     "validasi_definisi_kriteria_kustom",
     "validasi_kinerja",
+    "validasi_kondisi_simpul",
 ]
