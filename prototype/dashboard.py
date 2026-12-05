@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import importlib
+import math
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Mapping, Sequence
@@ -12,6 +13,7 @@ import numpy as np
 from prototype.ahp import (
     JUMLAH_MAKSIMUM_KRITERIA,
     RI_7,
+    perbarui_sel_perbandingan,
     perluas_matriks_perbandingan,
     hitung_ahp,
     hitung_ahp_dinamis,
@@ -19,26 +21,46 @@ from prototype.ahp import (
     muat_matriks_perbandingan,
 )
 from prototype.data import (
+    DIREKTORI_DATA,
     ID_ALTERNATIF,
     ID_KRITERIA,
+    ID_SIMPUL,
+    KOLOM_KONDISI_SIMPUL,
     NILAI_BAWAAN_ATURAN_KUSTOM,
     LABEL_ATURAN_KUSTOM,
     buat_penanda_manfaat,
     muat_alternatif,
+    muat_kondisi_simpul,
     muat_penanda_manfaat,
     muat_kriteria,
     muat_kinerja,
     reset_kinerja,
+    reset_kondisi_simpul,
     ambil_spesifikasi_aturan,
     validasi_definisi_kriteria_kustom,
     validasi_kinerja,
+    validasi_kondisi_simpul,
+)
+from prototype.profiles import (
+    BATAS_UKURAN_JSON_BITA,
+    DIREKTORI_PROFIL_LOKAL,
+    buat_data_profil,
+    muat_profil_lokal,
+    serialisasi_profil_json,
+    simpan_profil_lokal,
+    urai_profil_json,
+    validasi_data_profil,
 )
 from prototype.spatial import (
     RekomendasiSpasial,
+    buat_rekomendasi_per_simpul,
     buat_rekomendasi_spasial,
     muat_simpul_koridor,
     muat_alur_koridor,
 )
+
+JALUR_PROFIL_LOKAL_BAWAAN: Path = DIREKTORI_PROFIL_LOKAL / "profil_lokal.json"
+MODE_PETA: tuple[str, ...] = ("Koridor", "Per Titik")
 
 ID_SKENARIO_CADANGAN: tuple[str, ...] = ("S0", "S1", "S2", "S3")
 LABEL_SKENARIO_CADANGAN: dict[str, str] = {
@@ -150,6 +172,22 @@ class HasilPeringkat:
 
 
 @dataclass(frozen=True)
+class PetaPerSimpul:
+    judul: str
+    data_simpul: list[dict[str, Any]]
+    baris_prioritas: list[dict[str, Any]]
+    lintang_pusat: float
+    bujur_pusat: float
+    perbesaran_awal: float
+    filter_moda: str = "ALL"
+    jumlah_simpul_tampil: int = 0
+    peringkat_pertama_seri: bool = False
+    id_simpul_teratas: tuple[str, ...] = ()
+    skor_teratas: float = 0.0
+    jumlah_urgensi_tinggi: int = 0
+
+
+@dataclass(frozen=True)
 class RingkasanDasbor:
     id_daftar_skenario: tuple[str, ...]
     label_skenario: dict[str, str]
@@ -171,6 +209,11 @@ class RingkasanDasbor:
     perbandingan_ahp: np.ndarray | None = None
     cr_tidak_konsisten: bool = False
     peta: RekomendasiSpasial | None = None
+    perbandingan_diubah: bool = False
+    kondisi_simpul_diubah: bool = False
+    kesalahan_kondisi_simpul: list[str] = field(default_factory=list)
+    rekomendasi_per_simpul: list[dict[str, Any]] | None = None
+    peta_per_simpul: PetaPerSimpul | None = None
 
 
 def _coba_impor(nama_modul: str) -> ModuleType | None:
@@ -246,6 +289,356 @@ def susun_baris_editor_kondisi_simpul(
             baris[kolom] = nilai_simpul.get(kolom)
         daftar_baris.append(baris)
     return daftar_baris
+
+
+def salin_kondisi_simpul(
+    kondisi_per_simpul: Mapping[str, Mapping[str, object]],
+) -> dict[str, dict[str, float]]:
+    salinan: dict[str, dict[str, float]] = {}
+    for kode, nilai_simpul in kondisi_per_simpul.items():
+        entri: dict[str, float] = {}
+        for kolom in KOLOM_KONDISI_SIMPUL:
+            if kolom not in nilai_simpul:
+                continue
+            nilai_mentah = nilai_simpul[kolom]
+            if isinstance(nilai_mentah, bool) or nilai_mentah is None:
+                entri[kolom] = float("nan")
+                continue
+            try:
+                entri[kolom] = float(nilai_mentah)
+            except (TypeError, ValueError):
+                entri[kolom] = float("nan")
+        salinan[str(kode)] = entri
+    return salinan
+
+
+def ambil_kondisi_simpul_dari_baris(
+    baris: Sequence[Mapping[str, Any]],
+    *,
+    id_simpul: Sequence[str] = ID_SIMPUL,
+) -> dict[str, dict[str, float]]:
+    baris_urut = list(baris)
+    baris_per_id: dict[str, Mapping[str, Any]] = {}
+    for entri_baris in baris_urut:
+        kode = str(entri_baris.get("node_id", "")).strip()
+        if kode:
+            baris_per_id[kode] = entri_baris
+
+    pakai_id = len(baris_per_id) == len(id_simpul) and all(
+        kode in baris_per_id for kode in id_simpul
+    )
+    hasil: dict[str, dict[str, float]] = {}
+    for indeks, kode in enumerate(id_simpul):
+        if pakai_id:
+            entri_baris = baris_per_id[kode]
+        elif indeks < len(baris_urut):
+            entri_baris = baris_urut[indeks]
+        else:
+            entri_baris = {}
+
+        nilai_simpul: dict[str, float] = {}
+        for kolom in KOLOM_KONDISI_SIMPUL:
+            nilai_mentah = entri_baris.get(kolom)
+            if isinstance(nilai_mentah, bool) or nilai_mentah is None:
+                nilai_simpul[kolom] = float("nan")
+                continue
+            try:
+                nilai_simpul[kolom] = float(nilai_mentah)
+            except (TypeError, ValueError):
+                nilai_simpul[kolom] = float("nan")
+        hasil[kode] = nilai_simpul
+    return hasil
+
+
+def kondisi_simpul_berubah(
+    kondisi_per_simpul: Mapping[str, Mapping[str, object]],
+    kondisi_dasar: Mapping[str, Mapping[str, float]] | None = None,
+) -> bool:
+    acuan = reset_kondisi_simpul() if kondisi_dasar is None else kondisi_dasar
+    if validasi_kondisi_simpul(kondisi_per_simpul):
+        return True
+    for kode in ID_SIMPUL:
+        entri_baru = kondisi_per_simpul[kode]
+        entri_acuan = acuan[kode]
+        for kolom in KOLOM_KONDISI_SIMPUL:
+            if float(entri_baru[kolom]) != float(entri_acuan[kolom]):
+                return True
+    return False
+
+
+def perbandingan_berubah(
+    matriks_perbandingan: np.ndarray,
+    perbandingan_dasar: np.ndarray | None = None,
+) -> bool:
+    acuan = muat_matriks_perbandingan() if perbandingan_dasar is None else perbandingan_dasar
+    jumlah = len(ID_KRITERIA)
+    blok_dasar = np.asarray(matriks_perbandingan, dtype=float)[:jumlah, :jumlah]
+    if blok_dasar.shape != acuan.shape:
+        return True
+    if not np.all(np.isfinite(blok_dasar)):
+        return True
+    return not bool(np.array_equal(blok_dasar, acuan))
+
+
+def _tingkat_urgensi(skor_urgensi: float) -> str:
+    dekat_50 = math.isclose(skor_urgensi, 50.0, rel_tol=0.0, abs_tol=1e-12)
+    dekat_75 = math.isclose(skor_urgensi, 75.0, rel_tol=0.0, abs_tol=1e-12)
+    if skor_urgensi < 50.0 and not dekat_50:
+        return "Rendah"
+    if skor_urgensi < 75.0 and not dekat_75:
+        return "Sedang"
+    return "Tinggi"
+
+
+def _simpul_cocok_moda(teks_moda: str, filter_moda: str) -> bool:
+    if filter_moda == "ALL":
+        return True
+    daftar_moda = [moda.strip().lower() for moda in teks_moda.replace("&", ",").split(",")]
+    return filter_moda.strip().lower() in daftar_moda
+
+
+def susun_peta_per_simpul(
+    rekomendasi_per_simpul: Sequence[Mapping[str, Any]],
+    simpul_koridor: Sequence[Mapping[str, Any]],
+    alternatif: Sequence[Mapping[str, str]],
+    *,
+    filter_moda: str | None = None,
+) -> PetaPerSimpul:
+    moda_aktif = str(filter_moda).strip() if filter_moda else "ALL"
+    simpul_per_id = {str(simpul["node_id"]): simpul for simpul in simpul_koridor}
+    nama_paket_per_id = {paket["alternative"]: paket["name"] for paket in alternatif}
+
+    data_simpul: list[dict[str, Any]] = []
+    baris_prioritas: list[dict[str, Any]] = []
+    for entri in rekomendasi_per_simpul:
+        kode_simpul = str(entri["node_id"])
+        simpul = simpul_per_id[kode_simpul]
+        teks_moda = str(simpul.get("modes", "-"))
+        if not _simpul_cocok_moda(teks_moda, moda_aktif):
+            continue
+
+        skor = float(entri["skor_urgensi"])
+        peringkat = int(entri["peringkat_urgensi"])
+        kode_paket = str(entri["kode_paket"])
+        nama_paket = nama_paket_per_id.get(kode_paket, kode_paket)
+        alasan = str(entri["alasan"])
+        tingkat = _tingkat_urgensi(skor)
+        lintang = float(simpul["latitude"])
+        bujur = float(simpul["longitude"])
+        jari_jari = 16 + round((skor / 100.0) * 18)
+
+        data_simpul.append(
+            {
+                "node_id": kode_simpul,
+                "short_label": str(simpul["short_label"]),
+                "map_label": f"#{peringkat} {simpul['short_label']} · {kode_paket}",
+                "name": str(simpul["name"]),
+                "modes": teks_moda,
+                "zone": str(simpul["zone"]),
+                "latitude": lintang,
+                "longitude": bujur,
+                "position": [bujur, lintang],
+                "corridor_role": str(simpul["corridor_role"]),
+                "description": str(simpul["description"]),
+                "peringkat_urgensi": peringkat,
+                "skor_urgensi": skor,
+                "tingkat_urgensi": tingkat,
+                "kode_paket": kode_paket,
+                "nama_paket": nama_paket,
+                "alasan": alasan,
+                "radius": jari_jari,
+                "color": list(entri["warna_rgba"]),
+                "tooltip_title": f"#{peringkat} · {simpul['short_label']} — Rekomendasi {kode_paket}",
+                "tooltip_body": (
+                    f"{simpul['name']} ({simpul['zone']})\n"
+                    f"Urgensi: {skor:.2f} / 100 ({tingkat}) | Prioritas: #{peringkat}\n"
+                    f"Paket rekomendasi: {kode_paket} · {nama_paket}\n"
+                    f"Alasan: {alasan}\n"
+                    f"Moda: {teks_moda}"
+                ),
+            }
+        )
+        baris_prioritas.append(
+            {
+                "Prioritas": f"#{peringkat}",
+                "Titik": kode_simpul,
+                "Lokasi Simpul": str(simpul["name"]),
+                "Moda": teks_moda,
+                "Skor Urgensi": f"{skor:.2f}",
+                "Tingkat": tingkat,
+                "Paket Rekomendasi": f"{kode_paket} · {nama_paket}",
+                "Alasan": alasan,
+            }
+        )
+
+    simpul_acuan = data_simpul if data_simpul else list(simpul_koridor)
+    lintang_pusat = sum(float(s["latitude"]) for s in simpul_acuan) / len(simpul_acuan)
+    bujur_pusat = sum(float(s["longitude"]) for s in simpul_acuan) / len(simpul_acuan)
+
+    keterangan_moda = f" [Filter moda: {moda_aktif}]" if moda_aktif != "ALL" else ""
+    if data_simpul:
+        peringkat_terkecil = min(int(s["peringkat_urgensi"]) for s in data_simpul)
+        teratas = [s for s in data_simpul if int(s["peringkat_urgensi"]) == peringkat_terkecil]
+        id_simpul_teratas = tuple(str(s["node_id"]) for s in teratas)
+        skor_teratas = float(teratas[0]["skor_urgensi"])
+        peringkat_pertama_seri = len(teratas) > 1
+        ringkasan_teratas = ", ".join(
+            f"{s['node_id']} · {s['name']} ({s['kode_paket']})" for s in teratas
+        )
+        if peringkat_pertama_seri:
+            judul = (
+                f"Prioritas #{peringkat_terkecil} bersama (seri, urgensi {skor_teratas:.2f}): "
+                f"{ringkasan_teratas}{keterangan_moda}."
+            )
+        else:
+            judul = (
+                f"Prioritas #{peringkat_terkecil} (urgensi {skor_teratas:.2f}): "
+                f"{ringkasan_teratas}{keterangan_moda}."
+            )
+    else:
+        id_simpul_teratas = ()
+        skor_teratas = 0.0
+        peringkat_pertama_seri = False
+        judul = f"Tidak ada titik yang cocok dengan filter moda {moda_aktif}."
+
+    jumlah_urgensi_tinggi = sum(
+        1 for item in data_simpul if item["tingkat_urgensi"] == "Tinggi"
+    )
+    return PetaPerSimpul(
+        judul=judul,
+        data_simpul=data_simpul,
+        baris_prioritas=baris_prioritas,
+        lintang_pusat=lintang_pusat,
+        bujur_pusat=bujur_pusat,
+        perbesaran_awal=15.0 if moda_aktif == "ALL" else 15.2,
+        filter_moda=moda_aktif,
+        jumlah_simpul_tampil=len(data_simpul),
+        peringkat_pertama_seri=peringkat_pertama_seri,
+        id_simpul_teratas=id_simpul_teratas,
+        skor_teratas=skor_teratas,
+        jumlah_urgensi_tinggi=jumlah_urgensi_tinggi,
+    )
+
+
+def siapkan_ekspor_profil(
+    *,
+    id_skenario: str,
+    matriks: np.ndarray | Sequence[Sequence[float]],
+    kriteria_tambahan: Sequence[KriteriaTambahan] = (),
+    perbandingan_dasar: np.ndarray | Sequence[Sequence[float]] | None = None,
+    kondisi_simpul: Mapping[str, Mapping[str, float]] | None = None,
+    nama: str = "",
+) -> tuple[dict[str, object] | None, str | None, list[str]]:
+    perbandingan_simpan = (
+        muat_matriks_perbandingan()
+        if perbandingan_dasar is None
+        else np.asarray(perbandingan_dasar, dtype=float)[: len(ID_KRITERIA), : len(ID_KRITERIA)]
+    )
+    data_profil = buat_data_profil(
+        id_skenario=id_skenario,
+        matriks=matriks,
+        nama=nama,
+        kriteria_tambahan=kriteria_tambahan,
+        perbandingan_dasar=perbandingan_simpan,
+        kondisi_simpul=kondisi_simpul,
+    )
+    kesalahan = validasi_data_profil(data_profil)
+    if kesalahan:
+        return None, None, kesalahan
+    teks_json = serialisasi_profil_json(data_profil)
+    if len(teks_json.encode("utf-8")) > BATAS_UKURAN_JSON_BITA:
+        return None, None, ["Ukuran profil JSON melebihi batas maksimum 1 MB."]
+    return data_profil, teks_json, []
+
+
+def profil_lokal_tersedia(jalur_berkas: Path | str | None = None) -> bool:
+    jalur = Path(JALUR_PROFIL_LOKAL_BAWAAN if jalur_berkas is None else jalur_berkas)
+    return jalur.is_file()
+
+
+def simpan_profil_dasbor_lokal(
+    data_profil: Mapping[str, object],
+    jalur_berkas: Path | str | None = None,
+) -> Path:
+    jalur = Path(JALUR_PROFIL_LOKAL_BAWAAN if jalur_berkas is None else jalur_berkas).resolve()
+    if jalur.suffix.lower() != ".json":
+        raise ValueError("Berkas profil lokal harus berekstensi .json.")
+    folder_data = DIREKTORI_DATA.resolve()
+    if jalur.parent == folder_data or folder_data in jalur.parents:
+        raise ValueError("Profil lokal tidak boleh disimpan ke dalam folder data/ Paper UTS.")
+    return simpan_profil_lokal(data_profil, jalur)
+
+
+def muat_keadaan_dari_profil(profil: Mapping[str, Any]) -> dict[str, Any]:
+    daftar_kustom: list[KriteriaTambahan] = []
+    indeks_maks = len(ID_KRITERIA)
+    for item in profil.get("custom_criteria", ()):
+        kode = str(item["criterion"]).strip()
+        if kode.upper().startswith("C") and kode[1:].isdigit():
+            indeks_maks = max(indeks_maks, int(kode[1:]))
+        daftar_kustom.append(
+            KriteriaTambahan(
+                id_kriteria=kode,
+                nama=str(item["name"]).strip(),
+                satuan=str(item["unit"]).strip(),
+                arah=str(item["direction"]).strip().lower(),
+                jenis_aturan=str(item["rule_kind"]).strip(),
+                nilai_awal=tuple(float(nilai) for nilai in item["initial_values"]),
+                rasio_terhadap_kriteria_sebelumnya={
+                    str(kunci): float(nilai)
+                    for kunci, nilai in dict(item["comparisons"]).items()
+                },
+            )
+        )
+
+    id_kriteria_lengkap = (*ID_KRITERIA, *(k.id_kriteria for k in daftar_kustom))
+    matriks = np.array(profil["matrix"], dtype=float, copy=True)
+    kolom_tersimpan = {
+        kode: matriks[:, indeks].astype(float).tolist()
+        for indeks, kode in enumerate(id_kriteria_lengkap)
+    }
+
+    perbandingan_mentah = profil.get("base_pairwise")
+    perbandingan_dasar: np.ndarray | None = None
+    if perbandingan_mentah is not None:
+        matriks_pw = np.array(perbandingan_mentah, dtype=float, copy=True)
+        if not np.array_equal(matriks_pw, muat_matriks_perbandingan()):
+            perbandingan_dasar = matriks_pw
+
+    kondisi_mentah = profil.get("node_conditions")
+    if kondisi_mentah is not None:
+        kondisi_simpul = salin_kondisi_simpul(kondisi_mentah)
+    else:
+        kondisi_simpul = reset_kondisi_simpul()
+
+    return {
+        "scenario_id": str(profil["scenario_id"]),
+        "custom_criteria": daftar_kustom,
+        "next_custom_index": max(len(ID_KRITERIA) + 1, indeks_maks + 1),
+        "saved_columns": kolom_tersimpan,
+        "base_pairwise": perbandingan_dasar,
+        "node_conditions": kondisi_simpul,
+        "profile_name": str(profil.get("name", "")).strip(),
+    }
+
+
+def impor_profil_json(
+    sumber: str | bytes | bytearray,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    profil, kesalahan = urai_profil_json(sumber)
+    if kesalahan or profil is None:
+        return None, kesalahan
+    return muat_keadaan_dari_profil(profil), []
+
+
+def muat_profil_dasbor_lokal(
+    jalur_berkas: Path | str | None = None,
+) -> tuple[dict[str, Any] | None, list[str]]:
+    jalur = JALUR_PROFIL_LOKAL_BAWAAN if jalur_berkas is None else jalur_berkas
+    profil, kesalahan = muat_profil_lokal(jalur)
+    if kesalahan or profil is None:
+        return None, kesalahan
+    return muat_keadaan_dari_profil(profil), []
 
 
 def buat_kriteria_tambahan(
@@ -725,6 +1118,7 @@ def susun_ringkasan_dasbor(
     alternatif: Sequence[Mapping[str, str]] | None = None,
     simpul_koridor: Sequence[Mapping[str, Any]] | None = None,
     alur_koridor: Sequence[Mapping[str, str]] | None = None,
+    kondisi_simpul: Mapping[str, Mapping[str, object]] | None = None,
     id_pratinjau_alternatif: str | None = None,
     filter_moda: str | None = None,
     modul_skenario: ModuleType | None = None,
@@ -770,6 +1164,17 @@ def susun_ringkasan_dasbor(
         jumlah_kriteria_tambahan > 0
         or matriks_berubah(matriks, matriks_dasar=matriks_paper)
     )
+    pw_berubah = perbandingan_berubah(perbandingan_aktif)
+
+    kondisi_dasar = muat_kondisi_simpul()
+    kondisi_aktif = kondisi_dasar if kondisi_simpul is None else kondisi_simpul
+    kesalahan_kondisi = validasi_kondisi_simpul(kondisi_aktif)
+    kondisi_diubah = (
+        False
+        if kondisi_simpul is None
+        else kondisi_simpul_berubah(kondisi_aktif, kondisi_dasar=kondisi_dasar)
+    )
+
     topsis = None
     saw = None
     topsis_s0 = None
@@ -803,6 +1208,8 @@ def susun_ringkasan_dasbor(
             )
 
     peta: RekomendasiSpasial | None = None
+    rekomendasi_titik: list[dict[str, Any]] | None = None
+    peta_titik: PetaPerSimpul | None = None
     if topsis is not None:
         daftar_alternatif = list(alternatif) if alternatif is not None else muat_alternatif()
         if simpul_koridor is not None and alur_koridor is not None:
@@ -826,6 +1233,21 @@ def susun_ringkasan_dasbor(
             id_alternatif_pratinjau=id_pratinjau_alternatif,
             filter_moda=filter_moda,
         )
+        if not kesalahan_kondisi:
+            rekomendasi_titik = buat_rekomendasi_per_simpul(
+                data_simpul,
+                kondisi_aktif,
+                [float(bobot) for bobot in bobot_aktif],
+                daftar_id,
+                [float(skor) for skor in topsis.skor],
+                daftar_alternatif,
+            )
+            peta_titik = susun_peta_per_simpul(
+                rekomendasi_titik,
+                data_simpul,
+                daftar_alternatif,
+                filter_moda=filter_moda,
+            )
 
     return RingkasanDasbor(
         id_daftar_skenario=id_daftar_skenario,
@@ -848,6 +1270,11 @@ def susun_ringkasan_dasbor(
         perbandingan_ahp=perbandingan_aktif,
         cr_tidak_konsisten=bool(hasil_ahp.cr >= 0.10),
         peta=peta,
+        perbandingan_diubah=pw_berubah,
+        kondisi_simpul_diubah=kondisi_diubah,
+        kesalahan_kondisi_simpul=kesalahan_kondisi,
+        rekomendasi_per_simpul=rekomendasi_titik,
+        peta_per_simpul=peta_titik,
     )
 
 
@@ -1007,11 +1434,15 @@ def susun_baris_acuan_kriteria(
 
 __all__ = [
     "KriteriaAktif",
+    "JALUR_PROFIL_LOKAL_BAWAAN",
     "LABEL_ATURAN_KRITERIA",
+    "LABEL_SKOR_KONDISI_SIMPUL",
+    "MODE_PETA",
     "NILAI_BAWAAN_ATURAN_KUSTOM",
     "LABEL_ATURAN_KUSTOM",
     "KriteriaTambahan",
     "CSV_ACUAN_PERINGKAT",
+    "PetaPerSimpul",
     "RingkasanDasbor",
     "ID_SKENARIO_CADANGAN",
     "LABEL_SKENARIO_CADANGAN",
@@ -1022,25 +1453,38 @@ __all__ = [
     "PILIHAN_SKALA_SAATY",
     "CATATAN_FOKUS_SKENARIO",
     "susun_kriteria_aktif",
+    "susun_baris_editor_kondisi_simpul",
     "susun_baris_matriks_ahp",
     "susun_baris_grafik_pembanding",
     "susun_baris_acuan_kriteria",
+    "susun_peta_per_simpul",
     "buat_kriteria_tambahan",
     "susun_ringkasan_dasbor",
     "susun_baris_editor",
     "hitung_peringkat",
+    "ambil_kondisi_simpul_dari_baris",
     "ambil_matriks_dari_baris",
     "format_baris_peringkat",
     "format_ringkasan_pemenang",
     "format_baris_bobot",
+    "impor_profil_json",
+    "kondisi_simpul_berubah",
     "matriks_berubah",
     "muat_acuan_peringkat",
     "muat_data_acuan",
     "muat_data_acuan_peta",
+    "muat_keadaan_dari_profil",
+    "muat_profil_dasbor_lokal",
+    "perbandingan_berubah",
+    "profil_lokal_tersedia",
     "hapus_kriteria_tambahan",
+    "salin_kondisi_simpul",
+    "siapkan_ekspor_profil",
+    "simpan_profil_dasbor_lokal",
     "ambil_catatan_skenario",
     "ambil_skenario",
     "ambil_bobot",
     "cari_label_saaty",
     "perbarui_perbandingan_kriteria_tambahan",
+    "perbarui_sel_perbandingan",
 ]

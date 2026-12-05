@@ -13,10 +13,10 @@ AKAR_REPO = Path(__file__).resolve().parents[1]
 if str(AKAR_REPO) not in sys.path:
     sys.path.insert(0, str(AKAR_REPO))
 
-from prototype import ahp
 from prototype.dashboard import (
     LABEL_ATURAN_KRITERIA,
     LABEL_SKOR_KONDISI_SIMPUL,
+    MODE_PETA,
     NILAI_BAWAAN_ATURAN_KUSTOM,
     LABEL_ATURAN_KUSTOM,
     JUMLAH_MAKSIMUM_KRITERIA,
@@ -25,6 +25,7 @@ from prototype.dashboard import (
     HasilPeringkat,
     KriteriaAktif,
     KriteriaTambahan,
+    PetaPerSimpul,
     RingkasanDasbor,
     susun_kriteria_aktif,
     susun_baris_matriks_ahp,
@@ -34,19 +35,33 @@ from prototype.dashboard import (
     buat_kriteria_tambahan,
     susun_ringkasan_dasbor,
     susun_baris_editor,
+    ambil_kondisi_simpul_dari_baris,
     ambil_matriks_dari_baris,
     format_baris_peringkat,
     format_ringkasan_pemenang,
     format_baris_bobot,
+    impor_profil_json,
     muat_data_acuan,
     muat_data_acuan_peta,
+    muat_profil_dasbor_lokal,
     hapus_kriteria_tambahan,
     ambil_catatan_skenario,
     ambil_skenario,
     cari_label_saaty,
+    perbandingan_berubah,
+    profil_lokal_tersedia,
     perbarui_perbandingan_kriteria_tambahan,
+    perbarui_sel_perbandingan,
+    salin_kondisi_simpul,
+    siapkan_ekspor_profil,
+    simpan_profil_dasbor_lokal,
 )
-from prototype.data import ID_ALTERNATIF, ID_KRITERIA
+from prototype.data import (
+    ID_ALTERNATIF,
+    ID_KRITERIA,
+    reset_kondisi_simpul,
+    validasi_kondisi_simpul,
+)
 from prototype.spatial import (
     MODA_TRANSPORTASI,
     RekomendasiSpasial,
@@ -61,6 +76,7 @@ _LABEL_ARAH: dict[str, str] = {
 
 
 def _nilai_awal_sesi(skenario_bawaan: str) -> dict[str, Any]:
+    kondisi_bawaan = reset_kondisi_simpul()
     return {
         "scenario_id": skenario_bawaan,
         "custom_criteria": [],
@@ -68,7 +84,11 @@ def _nilai_awal_sesi(skenario_bawaan: str) -> dict[str, Any]:
         "saved_columns": None,
         "custom_form_errors": [],
         "base_pairwise": None,
-        "node_conditions": {},
+        "node_conditions": salin_kondisi_simpul(kondisi_bawaan),
+        "node_conditions_base": salin_kondisi_simpul(kondisi_bawaan),
+        "node_editor_open": False,
+        "profile_name": "",
+        "profile_feedback": None,
         "map_view_mode": "Koridor",
         "map_preview_mode": "AUTO",
         "map_mode_filter": "ALL",
@@ -79,6 +99,9 @@ def _nilai_awal_sesi(skenario_bawaan: str) -> dict[str, Any]:
 
 def _siapkan_sesi(skenario_bawaan: str) -> None:
     st.session_state.setdefault("editor_version", 0)
+    st.session_state.setdefault("node_editor_version", 0)
+    st.session_state.setdefault("pairwise_editor_version", 0)
+    st.session_state.setdefault("profile_upload_version", 0)
     for kunci, nilai in _nilai_awal_sesi(skenario_bawaan).items():
         st.session_state.setdefault(kunci, nilai)
 
@@ -89,8 +112,49 @@ def _ganti_versi_editor() -> None:
     st.session_state["editor_version"] = versi_editor + 1
 
 
+def _ganti_versi_editor_simpul() -> None:
+    versi_simpul = int(st.session_state.get("node_editor_version", 0))
+    st.session_state.pop(f"node_conditions_editor_{versi_simpul}", None)
+    st.session_state["node_editor_version"] = versi_simpul + 1
+
+
+def _ganti_versi_pairwise() -> None:
+    versi_pw = int(st.session_state.get("pairwise_editor_version", 0))
+    st.session_state["pairwise_editor_version"] = versi_pw + 1
+
+
+def _ganti_versi_unggah_profil() -> None:
+    versi_unggah = int(st.session_state.get("profile_upload_version", 0))
+    st.session_state.pop(f"profile_uploader_{versi_unggah}", None)
+    st.session_state.pop(f"profile_name_input_{versi_unggah}", None)
+    st.session_state["profile_upload_version"] = versi_unggah + 1
+
+
+def _terapkan_keadaan_profil(keadaan: dict[str, Any], pesan_sukses: str) -> None:
+    _ganti_versi_editor()
+    _ganti_versi_editor_simpul()
+    _ganti_versi_pairwise()
+    _ganti_versi_unggah_profil()
+    kondisi_muat = salin_kondisi_simpul(keadaan["node_conditions"])
+    st.session_state["scenario_id"] = keadaan["scenario_id"]
+    st.session_state["custom_criteria"] = list(keadaan["custom_criteria"])
+    st.session_state["next_custom_index"] = int(keadaan["next_custom_index"])
+    st.session_state["saved_columns"] = keadaan["saved_columns"]
+    st.session_state["custom_form_errors"] = []
+    st.session_state["base_pairwise"] = keadaan["base_pairwise"]
+    st.session_state["node_conditions"] = salin_kondisi_simpul(kondisi_muat)
+    st.session_state["node_conditions_base"] = salin_kondisi_simpul(kondisi_muat)
+    st.session_state["profile_name"] = str(keadaan.get("profile_name", ""))
+    st.session_state["profile_feedback"] = ("success", pesan_sukses)
+    st.session_state.pop("base_pairwise_pair", None)
+    st.rerun()
+
+
 def _reset_dasbor() -> None:
     _ganti_versi_editor()
+    _ganti_versi_editor_simpul()
+    _ganti_versi_pairwise()
+    _ganti_versi_unggah_profil()
     st.session_state.update(_nilai_awal_sesi("S0"))
     st.session_state.pop("base_pairwise_pair", None)
     st.session_state.pop("inspect_node_radio", None)
@@ -453,83 +517,69 @@ def _buat_peta_pydeck(peta: RekomendasiSpasial) -> pdk.Deck:
     )
 
 
-def _tampilkan_peta(
-    peta: RekomendasiSpasial,
-    skor_topsis: np.ndarray,
-    peringkat_topsis: np.ndarray,
-    alternatif: list[dict[str, str]],
-    simpul_koridor: list[dict[str, Any]],
-    alur_koridor: list[dict[str, str]],
-) -> None:
-    st.subheader("Peta Titik Rekomendasi Perpindahan — Koridor Jatinangor")
-    st.caption(
-        "Peta ini menampilkan 12 titik pemberhentian aktual Bus (Trans Metro Pasundan), "
-        "Angkot, dan Shuttle Bus (Arnes, Lintas, Bhisa) di sepanjang jalan arteri "
-        "koridor pendidikan tinggi Jatinangor (IPDN–IKOPIN–ITB–Griya–Jatos–Unpad–Gerlam Unpad). "
-        "Koordinat titik mengacu lokasi pemberhentian aktual, sedangkan pemetaan paket "
-        "intervensi (A1–A5) dan alur perpindahan merupakan ilustrasi konseptual "
-        "sensitivitas model, bukan hasil survei lalu lintas lapangan."
+def _buat_peta_pydeck_per_simpul(peta_titik: PetaPerSimpul) -> pdk.Deck:
+    lapisan_simpul = pdk.Layer(
+        "ScatterplotLayer",
+        id="corridor_nodes",
+        data=peta_titik.data_simpul,
+        get_position="position",
+        get_fill_color="color",
+        get_line_color=[15, 23, 42, 225],
+        get_radius="radius",
+        stroked=True,
+        line_width_min_pixels=2,
+        radius_min_pixels=7,
+        radius_max_pixels=18,
+        pickable=True,
+        auto_highlight=True,
     )
-
-    nama_per_paket = {paket["alternative"]: paket["name"] for paket in alternatif}
-    st.radio(
-        "Mode peta",
-        options=("Koridor", "Per Titik"),
-        format_func=lambda mode: f"Mode {mode}",
-        key="map_view_mode",
-        horizontal=True,
-        disabled=True,
-        help="Mode Per Titik aktif setelah mesin rekomendasi terintegrasi.",
+    lapisan_label = pdk.Layer(
+        "TextLayer",
+        id="corridor_labels",
+        data=peta_titik.data_simpul,
+        get_position="position",
+        get_text="map_label",
+        get_size=11,
+        get_color=[15, 23, 42, 245],
+        get_background_color=[255, 255, 255, 225],
+        background=True,
+        background_padding=[3, 2, 3, 2],
+        get_pixel_offset=[0, -18],
+        get_text_anchor="'middle'",
+        get_alignment_baseline="'bottom'",
+        pickable=False,
     )
-    pilihan_pratinjau = ("AUTO", *ID_ALTERNATIF)
-    st.radio(
-        "Tampilan paket pada peta",
-        options=pilihan_pratinjau,
-        format_func=lambda pilihan: (
-            "Otomatis · Rekomendasi peringkat 1"
-            if pilihan == "AUTO"
-            else f"Pratinjau {pilihan} · {nama_per_paket[pilihan]}"
+    tampilan_awal = pdk.ViewState(
+        latitude=peta_titik.lintang_pusat,
+        longitude=peta_titik.bujur_pusat,
+        zoom=peta_titik.perbesaran_awal,
+        pitch=28,
+        bearing=0,
+    )
+    keterangan = {
+        "html": (
+            "<b>{tooltip_title}</b>"
+            "<div style='white-space:pre-line;margin-top:4px;'>{tooltip_body}</div>"
         ),
-        horizontal=True,
-        key="map_preview_mode",
-    )
-    st.radio(
-        "Filter moda transportasi",
-        options=("ALL", *MODA_TRANSPORTASI),
-        format_func=lambda moda: "Semua moda (Bus, Angkot, Shuttle Bus)" if moda == "ALL" else moda,
-        horizontal=True,
-        key="map_mode_filter",
-    )
-
-    if peta.sedang_pratinjau:
-        st.warning(peta.judul)
-    elif peta.peringkat_pertama_seri:
-        st.success(peta.judul)
-    else:
-        st.info(peta.judul)
-
-    kolom_simpul, kolom_alur, kolom_paket = st.columns(3)
-    kolom_simpul.metric(
-        "Titik rekomendasi aktif",
-        f"{len(peta.id_simpul_aktif)} / {peta.jumlah_simpul_tampil} simpul",
-    )
-    kolom_alur.metric(
-        "Alur perpindahan aktif",
-        f"{len(peta.data_alur)} segmen",
-    )
-    kolom_paket.metric(
-        "Paket ditampilkan",
-        ", ".join(peta.alternatif_tampil),
+        "style": {
+            "backgroundColor": "#0f172a",
+            "color": "#f8fafc",
+            "fontSize": "12px",
+            "maxWidth": "360px",
+            "borderRadius": "8px",
+            "padding": "10px",
+        },
+    }
+    return pdk.Deck(
+        layers=[lapisan_simpul, lapisan_label],
+        initial_view_state=tampilan_awal,
+        map_provider="carto",
+        map_style=pdk.map_styles.ROAD,
+        tooltip=keterangan,
     )
 
-    peta_pydeck = _buat_peta_pydeck(peta)
-    peristiwa_peta = st.pydeck_chart(
-        peta_pydeck,
-        key="corridor_map",
-        height=470,
-        selection_mode="single-object",
-        on_select="rerun",
-    )
+
+def _sinkronkan_klik_peta(peristiwa_peta: Any) -> None:
     simpul_diklik = _ambil_simpul_terpilih(peristiwa_peta)
     if simpul_diklik is not None and simpul_diklik != st.session_state.get("last_pydeck_node"):
         st.session_state["last_pydeck_node"] = simpul_diklik
@@ -538,19 +588,18 @@ def _tampilkan_peta(
     elif simpul_diklik is None:
         st.session_state["last_pydeck_node"] = None
 
-    st.caption(
-        "Legenda: lingkaran berwarna & busur berarah = titik dan alur perpindahan paket "
-        "yang ditampilkan; lingkaran abu-abu = titik konteks koridor non-prioritas. "
-        "Arahkan kursor atau klik titik di peta untuk melihat detail simpul."
-    )
 
-    st.markdown("**Daftar Titik Prioritas & Alur Perpindahan Aktif**")
-    st.dataframe(
-        peta.baris_prioritas,
-        hide_index=True,
-        width="stretch",
-    )
-
+def _tampilkan_inspeksi_simpul(
+    *,
+    peta: RekomendasiSpasial,
+    rekomendasi_per_simpul: list[dict[str, Any]] | None,
+    skor_topsis: np.ndarray,
+    peringkat_topsis: np.ndarray,
+    alternatif: list[dict[str, str]],
+    simpul_koridor: list[dict[str, Any]],
+    alur_koridor: list[dict[str, str]],
+    simpul_bawaan_utama: str,
+) -> None:
     label_simpul = {
         str(simpul["node_id"]): str(simpul["short_label"]) for simpul in simpul_koridor
     }
@@ -558,8 +607,14 @@ def _tampilkan_peta(
     if st.session_state.get("inspect_node_radio") not in id_simpul:
         simpul_bawaan = st.session_state.get("selected_map_node")
         if simpul_bawaan not in id_simpul:
-            simpul_bawaan = peta.id_simpul_aktif[0] if peta.id_simpul_aktif else id_simpul[0]
+            simpul_bawaan = simpul_bawaan_utama if simpul_bawaan_utama in id_simpul else id_simpul[0]
         st.session_state["inspect_node_radio"] = simpul_bawaan
+
+    rekomendasi_per_id = {
+        str(entri["node_id"]): entri for entri in (rekomendasi_per_simpul or ())
+    }
+    nama_per_paket = {paket["alternative"]: paket["name"] for paket in alternatif}
+
     with st.expander("Inspeksi Detail Titik Simpul Koridor"):
         id_simpul_terpilih = st.radio(
             "Pilih titik simpul untuk melihat aksi & keterkaitan antar paket",
@@ -589,11 +644,216 @@ def _tampilkan_peta(
             f"Koordinat aktual: `{detail['latitude']:.6f}, {detail['longitude']:.6f}`  \n"
             f"{detail['description']}"
         )
+        entri_titik = rekomendasi_per_id.get(id_simpul_terpilih)
+        if entri_titik is not None:
+            kode_paket = str(entri_titik["kode_paket"])
+            st.caption(
+                f"Mode Per Titik — Prioritas #{int(entri_titik['peringkat_urgensi'])} "
+                f"(urgensi {float(entri_titik['skor_urgensi']):.2f}/100) · "
+                f"Paket rekomendasi: {kode_paket} ({nama_per_paket.get(kode_paket, kode_paket)}) · "
+                f"Alasan: {entri_titik['alasan']}"
+            )
         st.dataframe(
             detail["package_rows"],
             hide_index=True,
             width="stretch",
         )
+
+
+def _tampilkan_peta(
+    ringkasan: RingkasanDasbor,
+    alternatif: list[dict[str, str]],
+    simpul_koridor: list[dict[str, Any]],
+    alur_koridor: list[dict[str, str]],
+) -> None:
+    peta = ringkasan.peta
+    topsis = ringkasan.topsis
+    if peta is None or topsis is None:
+        return
+
+    st.subheader("Peta Titik Rekomendasi Perpindahan — Koridor Jatinangor")
+    st.caption(
+        "Peta ini menampilkan 12 titik pemberhentian aktual Bus (Trans Metro Pasundan), "
+        "Angkot, dan Shuttle Bus (Arnes, Lintas, Bhisa) di sepanjang jalan arteri "
+        "koridor pendidikan tinggi Jatinangor (IPDN–IKOPIN–ITB–Griya–Jatos–Unpad–Gerlam Unpad). "
+        "Koordinat titik mengacu lokasi pemberhentian aktual, sedangkan pemetaan paket "
+        "intervensi (A1–A5), skor kondisi 12 titik, dan alur perpindahan merupakan ilustrasi "
+        "konseptual sensitivitas model, bukan hasil survei lalu lintas lapangan."
+    )
+
+    nama_per_paket = {paket["alternative"]: paket["name"] for paket in alternatif}
+    mode_peta = st.radio(
+        "Mode peta",
+        options=MODE_PETA,
+        format_func=lambda mode: f"Mode {mode}",
+        key="map_view_mode",
+        horizontal=True,
+        help=(
+            "Mode Koridor menampilkan paket pemenang koridor beserta alur perpindahan. "
+            "Mode Per Titik menampilkan prioritas urgensi #1–#12 dan rekomendasi paket tiap titik."
+        ),
+    )
+
+    if mode_peta == "Koridor":
+        pilihan_pratinjau = ("AUTO", *ID_ALTERNATIF)
+        st.radio(
+            "Tampilan paket pada peta",
+            options=pilihan_pratinjau,
+            format_func=lambda pilihan: (
+                "Otomatis · Rekomendasi peringkat 1"
+                if pilihan == "AUTO"
+                else f"Pratinjau {pilihan} · {nama_per_paket[pilihan]}"
+            ),
+            horizontal=True,
+            key="map_preview_mode",
+        )
+        st.radio(
+            "Filter moda transportasi",
+            options=("ALL", *MODA_TRANSPORTASI),
+            format_func=lambda moda: "Semua moda (Bus, Angkot, Shuttle Bus)" if moda == "ALL" else moda,
+            horizontal=True,
+            key="map_mode_filter",
+        )
+
+        if peta.sedang_pratinjau:
+            st.warning(peta.judul)
+        elif peta.peringkat_pertama_seri:
+            st.success(peta.judul)
+        else:
+            st.info(peta.judul)
+
+        kolom_simpul, kolom_alur, kolom_paket = st.columns(3)
+        kolom_simpul.metric(
+            "Titik rekomendasi aktif",
+            f"{len(peta.id_simpul_aktif)} / {peta.jumlah_simpul_tampil} simpul",
+        )
+        kolom_alur.metric(
+            "Alur perpindahan aktif",
+            f"{len(peta.data_alur)} segmen",
+        )
+        kolom_paket.metric(
+            "Paket ditampilkan",
+            ", ".join(peta.alternatif_tampil),
+        )
+
+        peta_pydeck = _buat_peta_pydeck(peta)
+        peristiwa_peta = st.pydeck_chart(
+            peta_pydeck,
+            key="corridor_map",
+            height=470,
+            selection_mode="single-object",
+            on_select="rerun",
+        )
+        _sinkronkan_klik_peta(peristiwa_peta)
+
+        st.caption(
+            "Legenda: lingkaran berwarna & busur berarah = titik dan alur perpindahan paket "
+            "yang ditampilkan; lingkaran abu-abu = titik konteks koridor non-prioritas. "
+            "Arahkan kursor atau klik titik di peta untuk melihat detail simpul."
+        )
+
+        st.markdown("**Daftar Titik Prioritas & Alur Perpindahan Aktif**")
+        st.dataframe(
+            peta.baris_prioritas,
+            hide_index=True,
+            width="stretch",
+        )
+
+        simpul_awal = peta.id_simpul_aktif[0] if peta.id_simpul_aktif else str(simpul_koridor[0]["node_id"])
+        _tampilkan_inspeksi_simpul(
+            peta=peta,
+            rekomendasi_per_simpul=ringkasan.rekomendasi_per_simpul,
+            skor_topsis=topsis.skor,
+            peringkat_topsis=topsis.peringkat,
+            alternatif=alternatif,
+            simpul_koridor=simpul_koridor,
+            alur_koridor=alur_koridor,
+            simpul_bawaan_utama=simpul_awal,
+        )
+        return
+
+    st.radio(
+        "Filter moda transportasi",
+        options=("ALL", *MODA_TRANSPORTASI),
+        format_func=lambda moda: "Semua moda (Bus, Angkot, Shuttle Bus)" if moda == "ALL" else moda,
+        horizontal=True,
+        key="map_mode_filter",
+    )
+
+    if ringkasan.kesalahan_kondisi_simpul:
+        daftar_kesalahan = "\n".join(
+            f"- {pesan}" for pesan in ringkasan.kesalahan_kondisi_simpul
+        )
+        st.error(f"Input kondisi 12 titik tidak valid:\n{daftar_kesalahan}")
+        st.info(
+            "Peta Mode Per Titik dan tabel prioritas #1–#12 disembunyikan sampai seluruh "
+            "skor kondisi titik N1–N12 valid (1–5)."
+        )
+        return
+
+    peta_titik = ringkasan.peta_per_simpul
+    if peta_titik is None:
+        return
+
+    if peta_titik.peringkat_pertama_seri:
+        st.success(peta_titik.judul)
+    else:
+        st.info(peta_titik.judul)
+
+    kolom_teratas, kolom_tinggi, kolom_tampil = st.columns(3)
+    label_teratas = (
+        f"{', '.join(peta_titik.id_simpul_teratas)} ({peta_titik.skor_teratas:.2f})"
+        if peta_titik.id_simpul_teratas
+        else "-"
+    )
+    kolom_teratas.metric("Prioritas tertinggi", label_teratas)
+    kolom_tinggi.metric(
+        "Titik urgensi tinggi (>= 75)",
+        f"{peta_titik.jumlah_urgensi_tinggi} / {peta_titik.jumlah_simpul_tampil} simpul",
+    )
+    kolom_tampil.metric(
+        "Titik ditampilkan",
+        f"{peta_titik.jumlah_simpul_tampil} / {len(simpul_koridor)} simpul",
+    )
+
+    peta_pydeck_titik = _buat_peta_pydeck_per_simpul(peta_titik)
+    peristiwa_peta = st.pydeck_chart(
+        peta_pydeck_titik,
+        key="node_priority_map",
+        height=470,
+        selection_mode="single-object",
+        on_select="rerun",
+    )
+    _sinkronkan_klik_peta(peristiwa_peta)
+
+    st.caption(
+        "Legenda urgensi: merah = tinggi (>= 75), jingga = sedang (50–74.99), "
+        "abu-abu = rendah (< 50). Arahkan kursor atau klik titik di peta untuk melihat "
+        "paket rekomendasi dan alasannya."
+    )
+
+    st.markdown("**Tabel Prioritas Urgensi & Rekomendasi Paket Per Titik (#1–#12)**")
+    st.dataframe(
+        peta_titik.baris_prioritas,
+        hide_index=True,
+        width="stretch",
+    )
+
+    simpul_awal = (
+        peta_titik.id_simpul_teratas[0]
+        if peta_titik.id_simpul_teratas
+        else str(simpul_koridor[0]["node_id"])
+    )
+    _tampilkan_inspeksi_simpul(
+        peta=peta,
+        rekomendasi_per_simpul=ringkasan.rekomendasi_per_simpul,
+        skor_topsis=topsis.skor,
+        peringkat_topsis=topsis.peringkat,
+        alternatif=alternatif,
+        simpul_koridor=simpul_koridor,
+        alur_koridor=alur_koridor,
+        simpul_bawaan_utama=simpul_awal,
+    )
 
 
 def _tampilkan_editor(
@@ -680,59 +940,206 @@ def _tampilkan_acuan(
         st.dataframe(baris_paket, hide_index=True, width="stretch")
 
 
-def _tampilkan_panel_profil() -> None:
-    with st.expander("Profil simulasi"):
-        st.caption("Kontrol profil aktif setelah modul simpan dan muat terintegrasi.")
-        kolom_simpan, kolom_unduh = st.columns(2)
-        kolom_simpan.button("Simpan Profil Lokal", width="stretch", disabled=True)
+def _tampilkan_panel_profil(
+    *,
+    id_skenario: str,
+    matriks_tampil: np.ndarray,
+    kriteria_tambahan: list[KriteriaTambahan],
+    perbandingan_dasar: np.ndarray,
+    kondisi_simpul: dict[str, dict[str, float]],
+) -> None:
+    umpan_balik = st.session_state.get("profile_feedback")
+    with st.expander("Profil simulasi", expanded=umpan_balik is not None):
+        st.caption(
+            "Simpan, unduh, atau unggah profil simulasi (.json) berisi matriks kinerja, "
+            "perbandingan AHP C1–C7, kriteria tambahan C8+, skenario aktif, dan kondisi 12 titik. "
+            "Berkas acuan data/*.csv Paper UTS tidak pernah ditimpa."
+        )
+        if umpan_balik is not None:
+            jenis_pesan, isi_pesan = umpan_balik
+            if jenis_pesan == "success":
+                st.success(isi_pesan)
+            else:
+                st.error(isi_pesan)
+            st.session_state["profile_feedback"] = None
+
+        nama_profil = st.text_input(
+            "Nama profil (opsional)",
+            value=str(st.session_state.get("profile_name", "")),
+            placeholder="Contoh: Simulasi S1 koridor Jatinangor",
+            key=f"profile_name_input_{st.session_state['profile_upload_version']}",
+        )
+        st.session_state["profile_name"] = nama_profil
+
+        data_profil, teks_json, kesalahan_ekspor = siapkan_ekspor_profil(
+            id_skenario=id_skenario,
+            matriks=matriks_tampil,
+            kriteria_tambahan=kriteria_tambahan,
+            perbandingan_dasar=perbandingan_dasar,
+            kondisi_simpul=kondisi_simpul,
+            nama=nama_profil,
+        )
+        ekspor_siap = data_profil is not None and teks_json is not None
+        if kesalahan_ekspor:
+            st.warning(
+                "Simpan dan unduh profil dinonaktifkan sementara sampai seluruh input valid."
+            )
+
+        profil_lokal_ada = profil_lokal_tersedia()
+        kolom_simpan, kolom_muat, kolom_unduh = st.columns(3)
+        if kolom_simpan.button(
+            "Simpan Profil Lokal",
+            key="save_local_profile_button",
+            width="stretch",
+            disabled=not ekspor_siap,
+        ):
+            assert data_profil is not None
+            try:
+                jalur_simpan = simpan_profil_dasbor_lokal(data_profil)
+            except (OSError, ValueError) as kesalahan:
+                st.session_state["profile_feedback"] = (
+                    "error",
+                    f"Gagal menyimpan profil lokal: {kesalahan}",
+                )
+            else:
+                tampilan_jalur = (
+                    jalur_simpan.relative_to(AKAR_REPO).as_posix()
+                    if jalur_simpan.is_relative_to(AKAR_REPO)
+                    else str(jalur_simpan)
+                )
+                st.session_state["profile_feedback"] = (
+                    "success",
+                    f"Profil lokal tersimpan di {tampilan_jalur}.",
+                )
+            st.rerun()
+
+        if kolom_muat.button(
+            "Muat Profil Lokal",
+            key="load_local_profile_button",
+            width="stretch",
+            disabled=not profil_lokal_ada,
+        ):
+            keadaan, kesalahan_muat = muat_profil_dasbor_lokal()
+            if kesalahan_muat or keadaan is None:
+                st.session_state["profile_feedback"] = (
+                    "error",
+                    "Gagal memuat profil lokal: " + " ".join(kesalahan_muat),
+                )
+                st.rerun()
+            else:
+                _terapkan_keadaan_profil(
+                    keadaan,
+                    "Profil lokal berhasil dimuat ke dashboard.",
+                )
+
         kolom_unduh.download_button(
             "Unduh .json",
-            data=b"",
-            file_name="profil-dss.json",
+            data=(teks_json or "").encode("utf-8"),
+            file_name="profil-dss-jatinangor.json",
             mime="application/json",
+            key="download_profile_button",
             width="stretch",
-            disabled=True,
+            disabled=not ekspor_siap,
         )
-        st.file_uploader("Unggah .json", type="json", disabled=True)
+
+        berkas_unggah = st.file_uploader(
+            "Unggah .json",
+            type="json",
+            key=f"profile_uploader_{st.session_state['profile_upload_version']}",
+        )
+        if berkas_unggah is not None:
+            keadaan, kesalahan_impor = impor_profil_json(berkas_unggah.getvalue())
+            if kesalahan_impor or keadaan is None:
+                _ganti_versi_unggah_profil()
+                st.session_state["profile_feedback"] = (
+                    "error",
+                    "Profil .json tidak valid: " + " ".join(kesalahan_impor),
+                )
+                st.rerun()
+            else:
+                _terapkan_keadaan_profil(
+                    keadaan,
+                    f"Profil '{berkas_unggah.name}' berhasil diimpor.",
+                )
 
 
-def _tampilkan_editor_kondisi_simpul(simpul_koridor: list[dict[str, Any]]) -> None:
-    with st.expander("Kondisi 12 Titik (N1–N12)", on_change="rerun") as panel:
+def _tampilkan_editor_kondisi_simpul(
+    simpul_koridor: list[dict[str, Any]],
+) -> dict[str, dict[str, float]]:
+    kondisi_sekarang = st.session_state["node_conditions"]
+    ada_kesalahan_awal = bool(validasi_kondisi_simpul(kondisi_sekarang))
+    with st.expander(
+        "Kondisi 12 Titik (N1–N12)",
+        expanded=ada_kesalahan_awal,
+        on_change="rerun",
+    ) as panel:
         if not panel.open:
-            return
+            if st.session_state.get("node_editor_open"):
+                st.session_state["node_conditions_base"] = salin_kondisi_simpul(kondisi_sekarang)
+                _ganti_versi_editor_simpul()
+                st.session_state["node_editor_open"] = False
+            return kondisi_sekarang
 
-        st.caption("Kolom skor 1–5 dapat diedit setelah data kondisi titik terintegrasi.")
-        baris = susun_baris_editor_kondisi_simpul(
-            simpul_koridor,
-            st.session_state["node_conditions"],
+        st.session_state["node_editor_open"] = True
+        st.caption(
+            "Ubah skor masalah 1–5 (boleh pecahan) untuk setiap titik N1–N12. "
+            "Perubahan otomatis memperbarui prioritas #1–#12 dan rekomendasi paket pada Mode Per Titik."
         )
-        konfigurasi = {"node_id": "ID titik", "name": "Nama titik"}
+        baris_awal = susun_baris_editor_kondisi_simpul(
+            simpul_koridor,
+            st.session_state["node_conditions_base"],
+        )
+        konfigurasi: dict[str, object] = {
+            "node_id": st.column_config.TextColumn("ID titik", disabled=True, width="small"),
+            "name": st.column_config.TextColumn("Nama titik", disabled=True, width="medium"),
+        }
         for kolom, label in LABEL_SKOR_KONDISI_SIMPUL:
-            konfigurasi[kolom] = st.column_config.NumberColumn(label, min_value=1, max_value=5)
-        st.data_editor(
-            baris,
+            konfigurasi[kolom] = st.column_config.NumberColumn(
+                label,
+                step=0.1,
+                help="Skor 1–5 (boleh pecahan).",
+            )
+        kunci_editor = f"node_conditions_editor_{st.session_state['node_editor_version']}"
+        baris_editor = st.data_editor(
+            baris_awal,
+            key=kunci_editor,
             column_config=konfigurasi,
             hide_index=True,
             num_rows="fixed",
+            disabled=["node_id", "name"],
             width="stretch",
-            disabled=True,
         )
+        kondisi_terkini = ambil_kondisi_simpul_dari_baris(baris_editor)
+        st.session_state["node_conditions"] = kondisi_terkini
+        kesalahan_kondisi = validasi_kondisi_simpul(kondisi_terkini)
+        if kesalahan_kondisi:
+            daftar_kesalahan = "\n".join(f"- {pesan}" for pesan in kesalahan_kondisi)
+            st.error(f"Input kondisi 12 titik tidak valid:\n{daftar_kesalahan}")
+        return kondisi_terkini
 
 
-def _tampilkan_editor_pairwise(matriks_perbandingan: np.ndarray) -> None:
+def _tampilkan_editor_pairwise(
+    matriks_perbandingan: np.ndarray,
+    kriteria_dasar: list[dict[str, str]],
+) -> None:
     jumlah_kriteria = len(ID_KRITERIA)
     perbandingan_dasar = matriks_perbandingan[:jumlah_kriteria, :jumlah_kriteria]
-    perbarui_sel = getattr(ahp, "perbarui_sel_perbandingan", None)
+    nama_per_id = {entri["criterion"]: entri["name"] for entri in kriteria_dasar}
     with st.expander("Edit Pairwise AHP C1–C7"):
-        if perbarui_sel is None:
-            st.caption("Pengeditan aktif setelah modul AHP terintegrasi.")
-        kolom_pasangan, kolom_rasio = st.columns([2, 1])
+        st.caption(
+            "Ubah rasio perbandingan berpasangan antar kriteria C1–C7. "
+            "Sel kebalikan (1/nilai), bobot semua kriteria, CR aproksimasi, peringkat, dan peta "
+            "dihitung ulang otomatis tanpa mengubah berkas ahp_pairwise.csv."
+        )
+        kolom_pasangan, kolom_rasio, kolom_pulihkan = st.columns([2, 1, 1])
         baris, kolom = kolom_pasangan.selectbox(
             "Pasangan kriteria",
             options=tuple(combinations(range(jumlah_kriteria), 2)),
             format_func=lambda pasangan: f"{ID_KRITERIA[pasangan[0]]} terhadap {ID_KRITERIA[pasangan[1]]}",
             key="base_pairwise_pair",
         )
+        id_baris = ID_KRITERIA[baris]
+        id_kolom = ID_KRITERIA[kolom]
         nilai_awal = float(perbandingan_dasar[baris, kolom])
         nilai = kolom_rasio.number_input(
             "Rasio kepentingan",
@@ -741,16 +1148,31 @@ def _tampilkan_editor_pairwise(matriks_perbandingan: np.ndarray) -> None:
             step=0.001,
             format="%.6f",
             help="Rasio positif. Mengubah nilai juga memperbarui sel kebalikannya.",
-            key=f"base_pairwise_value_{st.session_state['editor_version']}_{baris}_{kolom}",
-            disabled=perbarui_sel is None,
+            key=f"base_pairwise_value_{st.session_state['pairwise_editor_version']}_{baris}_{kolom}",
         )
-        if perbarui_sel is None or nilai == nilai_awal:
+        if kolom_pulihkan.button(
+            "Pulihkan pairwise",
+            key="reset_pairwise_button",
+            width="stretch",
+            disabled=not perbandingan_berubah(perbandingan_dasar),
+        ):
+            st.session_state["base_pairwise"] = None
+            _ganti_versi_pairwise()
+            st.rerun()
+
+        st.caption(
+            f"{id_baris} ({nama_per_id.get(id_baris, id_baris)}) vs "
+            f"{id_kolom} ({nama_per_id.get(id_kolom, id_kolom)}) · "
+            f"Resiprokal otomatis ({id_kolom} terhadap {id_baris}): "
+            f"{float(perbandingan_dasar[kolom, baris]):.6f}"
+        )
+        if nilai == nilai_awal:
             return
         if nilai is None:
             st.error("Isi rasio kepentingan untuk pasangan ini.")
             return
         try:
-            perbandingan_baru = perbarui_sel(perbandingan_dasar, baris, kolom, nilai)
+            perbandingan_baru = perbarui_sel_perbandingan(perbandingan_dasar, baris, kolom, nilai)
         except ValueError as kesalahan:
             st.error(str(kesalahan))
         else:
@@ -916,9 +1338,7 @@ def _tampilkan_hasil(
     if ringkasan.peta is not None and ringkasan.topsis is not None:
         st.divider()
         _tampilkan_peta(
-            ringkasan.peta,
-            ringkasan.topsis.skor,
-            ringkasan.topsis.peringkat,
+            ringkasan,
             alternatif,
             simpul_koridor,
             alur_koridor,
@@ -950,6 +1370,22 @@ def tampilkan_dasbor() -> None:
         perbandingan_dasar=perbandingan_dasar,
     )
     matriks_tampil = _tampilkan_editor(konteks_kriteria, alternatif)
+    slot_status = st.empty()
+
+    _tampilkan_panel_kriteria_tambahan(
+        konteks_kriteria.kriteria,
+        konteks_kriteria.id_kriteria,
+        matriks_tampil,
+        alternatif,
+    )
+    kondisi_simpul_tampil = _tampilkan_editor_kondisi_simpul(simpul_koridor)
+    _tampilkan_panel_profil(
+        id_skenario=st.session_state["scenario_id"],
+        matriks_tampil=matriks_tampil,
+        kriteria_tambahan=kriteria_tambahan,
+        perbandingan_dasar=konteks_kriteria.matriks_perbandingan[: len(ID_KRITERIA), : len(ID_KRITERIA)],
+        kondisi_simpul=kondisi_simpul_tampil,
+    )
 
     mode_pratinjau = st.session_state.get("map_preview_mode", "AUTO")
     paket_pratinjau = None if mode_pratinjau == "AUTO" else str(mode_pratinjau)
@@ -972,32 +1408,31 @@ def tampilkan_dasbor() -> None:
         alternatif=alternatif,
         simpul_koridor=simpul_koridor,
         alur_koridor=alur_koridor,
+        kondisi_simpul=kondisi_simpul_tampil,
         id_pratinjau_alternatif=paket_pratinjau,
         filter_moda=filter_moda,
     )
 
-    if konteks_kriteria.jumlah_tambahan > 0:
-        st.warning(
-            f"Status data: Simulasi kriteria kustom (7 kriteria paper + "
-            f"{konteks_kriteria.jumlah_tambahan} kriteria tambahan)."
-        )
-    elif ringkasan.matriks_diubah:
-        st.warning("Status data: Simulasi hasil edit (berbeda dari data asli paper Tabel IV).")
-    else:
-        st.success("Status data: Data asli paper (Tabel IV).")
-
-    _tampilkan_panel_kriteria_tambahan(
-        konteks_kriteria.kriteria,
-        konteks_kriteria.id_kriteria,
-        matriks_tampil,
-        alternatif,
-    )
-    _tampilkan_panel_profil()
-    _tampilkan_editor_kondisi_simpul(simpul_koridor)
+    with slot_status.container():
+        if konteks_kriteria.jumlah_tambahan > 0:
+            st.warning(
+                f"Status data: Simulasi kriteria kustom (7 kriteria paper + "
+                f"{konteks_kriteria.jumlah_tambahan} kriteria tambahan)."
+            )
+        elif (
+            ringkasan.matriks_diubah
+            or ringkasan.perbandingan_diubah
+            or ringkasan.kondisi_simpul_diubah
+        ):
+            st.warning(
+                "Status data: Simulasi hasil edit (berbeda dari data asli paper Tabel IV / acuan awal)."
+            )
+        else:
+            st.success("Status data: Data asli paper (Tabel IV).")
 
     _tampilkan_acuan(konteks_kriteria, alternatif)
     _tampilkan_skenario(ringkasan, konteks_kriteria.kriteria)
-    _tampilkan_editor_pairwise(konteks_kriteria.matriks_perbandingan)
+    _tampilkan_editor_pairwise(konteks_kriteria.matriks_perbandingan, kriteria_dasar)
     _tampilkan_hasil(ringkasan, alternatif, simpul_koridor, alur_koridor)
 
 
