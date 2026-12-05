@@ -42,13 +42,18 @@ Open `http://localhost:8501` if your browser does not open automatically. The da
 - per-cell validation with hidden rankings, charts, and map whenever any input cell is invalid;
 - `S0–S3` scenario presets (automatically scaling custom criteria proportionally alongside non-fixed baseline criteria);
 - live TOPSIS and SAW ranking tables with tie handling and S0 vs active comparison chart computed on the displayed matrix;
-- an interactive **Jatinangor Corridor Transfer Recommendation Map** plotting 12 actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Bus Trans Metro Pasundan, Angkot, and Shuttle Bus — Arnes, Lintas, Bhisa) with mode filtering and highlighted priority nodes for the winning TOPSIS package (updating live across scenarios, cell edits, and custom criteria), plus clickable node inspection and one-click reset to the paper matrix and `S0`.
+- an interactive **Jatinangor Corridor Transfer Recommendation Map** plotting 12 actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Bus Trans Metro Pasundan, Angkot, and Shuttle Bus — Arnes, Lintas, Bhisa) with mode filtering and highlighted priority nodes for the winning TOPSIS package (updating live across scenarios, cell edits, and custom criteria), plus clickable node inspection and one-click reset to the paper matrix and `S0`;
+- a **Mode Per Titik** map view with an editable *Kondisi 12 Titik (N1–N12)* table (five conceptual 1–5 condition scores per point) that ranks point urgency `#1–#12` and recommends a package per point;
+- an **Edit Pairwise AHP C1–C7** panel that changes one pairwise ratio at a time (the reciprocal cell updates automatically) and recomputes weights, approximate CR, rankings, and the map, with a *Pulihkan pairwise* button to return to `data/ahp_pairwise.csv`;
+- a **Profil simulasi** panel to save/load a local profile, download it as `.json`, or upload a `.json` profile. A profile stores the matrix, scenario, custom criteria, pairwise edits, and point conditions. Local profiles are written to `local_profiles/` (git-ignored); `data/*.csv` is never overwritten, and **Reset** still returns to the paper data and `S0`.
 
-Run the automated test suite:
+Run the automated test suite (`-rs` lists any skipped test; the expected result is 0 skipped, 0 failed):
 
 ```sh
-python -m pytest -v
+python -m pytest -v -rs
 ```
+
+`tests/test_app.py` drives the dashboard end to end with Streamlit `AppTest`, one subprocess per flow, so it is the slowest file (about a minute). Run it on its own with `python -m pytest tests/test_app.py -v -rs`. The flows it covers, and the cases that still need a manual browser check, are listed in [docs/skenario-uji-e2e.md](docs/skenario-uji-e2e.md). The tests write profiles to a temporary folder, not to `local_profiles/`.
 
 ### Auditing the data against the paper
 
@@ -76,15 +81,17 @@ editing a CSV under `data/`.
 ## Repository layout
 
 ```text
-prototype/          Streamlit app and pure-Python modules (data, ahp, scenarios, ranking, spatial, dashboard)
+prototype/          Streamlit app and pure-Python modules (data, profiles, ahp, scenarios, ranking, spatial, dashboard)
 data/               Paper definitions/matrices, conceptual Jatinangor corridor CSVs, and dataset dictionary (data/README.md)
+tests/              Unit tests per module and AppTest end-to-end flows (test_app.py)
 tests/fixtures/     Expected scores and ranks transcribed from the UTS paper
-docs/               Model reference, team code map (peta-kode-tim.md), demo script (demo-script.md), and handover docs
+docs/               Model reference, team code map (peta-kode-tim.md), demo script (demo-script.md), E2E test scenarios (skenario-uji-e2e.md), and handover docs
 tools/              audit_paper_vs_repo.py: audits the CSVs against the paper
+local_profiles/     Saved simulation profiles (created on first save, git-ignored)
 ```
 
 ## Demo target
 
 With the paper's synthetic performance matrix, A5 (**Gabungan empat paket (A1–A4)** in the dashboard) ranks first in the baseline TOPSIS scenario with a score of **0.8665**. A5 combines the four proposals in stages. Raising the priority of implementation cost puts A2 (**Trotoar dan tempat menyeberang**) first at **0.6138**. The scores illustrate the model's sensitivity to weights. Field observations and validated local scoring would be needed to use the model for a corridor decision.
 
-Start with the [implementation reference](docs/model-reference.md) for data formats, module boundaries, and acceptance targets, [data dictionary](data/README.md) for dataset provenance, [team code map](docs/peta-kode-tim.md) for a quick module walkthrough, and [demo script](docs/demo-script.md) for presentation steps. [Work plan](docs/work-plan.md) maps the five roles onto concrete task IDs and shows which six handoffs actually require waiting.
+Start with the [implementation reference](docs/model-reference.md) for data formats, module boundaries, and acceptance targets, [data dictionary](data/README.md) for dataset provenance, [team code map](docs/peta-kode-tim.md) for a quick module walkthrough, [demo script](docs/demo-script.md) for presentation steps and manual checks, and [E2E test scenarios](docs/skenario-uji-e2e.md) for what the automated dashboard tests cover. [Work plan](docs/work-plan.md) maps the five roles onto concrete task IDs and shows which six handoffs actually require waiting.

@@ -63,5 +63,5 @@ Profil lokal di semua alur ditulis ke `TemporaryDirectory` dengan mengganti `pro
 - [x] Tes E2E AppTest di `tests/test_app.py`.
 - [x] `pytest -v -rs` → 205 passed, 0 skipped, 0 failed (lokal, Windows, 2026-12-05).
 - [ ] `tools/audit_paper_vs_repo.py` → 154/154 (butuh `--paper <path naskah paper>`).
-- [ ] Perbarui `data/README.md`, `docs/peta-kode-tim.md`, `docs/demo-script.md`, `docs/model-reference.md`, dan `README.md`.
-- [ ] Uji manual di browser dan laptop kedua, termasuk batasan 1–2 di atas, lalu catat di [demo-script.md](demo-script.md).
+- [x] Perbarui `data/README.md`, `docs/peta-kode-tim.md`, `docs/demo-script.md`, `docs/model-reference.md`, dan `README.md`.
+- [ ] Uji manual di browser dan laptop kedua memakai [demo-script.md](demo-script.md) §3 (termasuk batasan 1–2 di atas), lalu isi tabel *Laporan uji*.
