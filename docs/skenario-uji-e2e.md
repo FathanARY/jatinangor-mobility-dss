@@ -1,75 +1,67 @@
-# Skenario Uji E2E Ekstensi — Role 5 (draf)
+# Skenario Uji E2E Ekstensi — Role 5
 
-Draf skenario untuk kartu Notion **Hari 13 · [Ekstensi] Tes E2E AppTest, pembaruan dokumentasi & uji browser/laptop kedua**. Skenario ini nanti diterjemahkan menjadi fungsi `alur_*` baru di `tests/test_app.py`, mengikuti pola yang sudah ada (`_buka_dasbor`, `_ubah_sel`, `_jalankan_terisolasi`).
+Skenario untuk kartu Notion **Hari 13 · [Ekstensi] Tes E2E AppTest, pembaruan dokumentasi & uji browser/laptop kedua**. Semua skenario di bawah sudah menjadi fungsi `alur_*` di [tests/test_app.py](../tests/test_app.py) dan berjalan lewat `test_alur_dasbor` (satu subproses AppTest per alur, pola yang sama dengan alur lama).
 
-> **Status: draf, belum bisa dijalankan.** Fitur ekstensi Role 1–4 belum ada di `main` (acuan: `main` @ `a7cd69c`). Nama fungsi dan key widget di bawah diambil dari branch yang sudah di-push dan bisa berubah sebelum merge. Setiap baris diberi kolom **Sumber** supaya mudah dicek ulang.
+Acuan kode: `main` @ `3222b94` (setelah PR #20 dan #21, `perbarui_sel_perbandingan` Role 2, dan `buat_rekomendasi_per_simpul` Role 3).
 
-## Dependensi
-
-| Fitur | Pemilik | Branch acuan | Status |
-| --- | --- | --- | --- |
-| Kondisi 12 titik + profil JSON (`prototype/profiles.py`, `data/corridor_node_conditions.csv`) | Role 1 | `feat/role1-kondisi-titik-profil-json` | Ada di branch, belum merge |
-| `ahp.perbarui_sel_perbandingan(matriks, baris, kolom, nilai)` | Role 2 | — | Belum ada |
-| Rekomendasi per titik `buat_rekomendasi_per_simpul(...)` | Role 3 | — | Belum ada |
-| Panel profil, editor pairwise, editor 12 titik, mode peta | Role 4 | `feat/role4-dashboard-ekstensi` | Kerangka UI, widget masih `disabled=True` |
-
-Urutan merge sesuai tracker: Role 1 → 2 → 3 → 4 → 5. Tes E2E di bawah baru bisa lulus setelah PR Role 4 masuk.
+```sh
+.\.venv\Scripts\python.exe -m pytest tests/test_app.py -v -rs
+```
 
 ## Key widget & state yang dipakai
 
-| Elemen | Key / akses AppTest | Sumber |
-| --- | --- | --- |
-| Editor matriks kinerja | `performance_editor_{editor_version}` lewat `_ubah_sel` | `main` |
-| Selector skenario | `dasbor.selectbox[0]` | `main` |
-| Form kriteria tambahan C8 | `new_criterion_name`, `new_criterion_unit`, `new_criterion_direction`, `new_criterion_rule_kind`, `new_criterion_val_C8_{i}`, `new_criterion_pair_C8_{Ck}` | `main` (`alur_kriteria_tambahan_dan_peta`) |
-| Tombol reset | `reset_button` | `main` |
-| Pasangan pairwise C1–C7 | selectbox `base_pairwise_pair` | branch Role 4 |
-| Rasio pairwise | number_input `base_pairwise_value_{editor_version}_{baris}_{kolom}` | branch Role 4 |
-| Matriks pairwise hasil edit | `session_state["base_pairwise"]` | branch Role 4 |
-| Kondisi titik | `session_state["node_conditions"]`; editor di expander *Kondisi 12 Titik (N1–N12)* (belum ber-key) | branch Role 4 |
-| Mode peta | radio `map_view_mode` (`Koridor` / `Per Titik`) | branch Role 4 |
-| Profil | tombol *Simpan Profil Lokal*, download *Unduh .json*, uploader *Unggah .json* (belum ber-key) | branch Role 4 |
-
-`st.file_uploader` bisa diuji di AppTest Streamlit 1.67 lewat `FileUploader.upload(...)`, jadi import JSON tidak perlu jalan pintas.
-
-## Skenario utama — `alur_ekstensi_lengkap`
-
-Mulai dari aplikasi bersih. Setiap langkah: `assert not dasbor.exception`.
-
-| # | Aksi | Hasil yang diharapkan |
-| --- | --- | --- |
-| 1 | Buka app | Kondisi awal sama dengan `alur_integrasi_lengkap`: S0, CR `0.0059 (aproksimasi)`, A5 TOPSIS `0.8665`. Simpan salinan bobot S0 untuk pembanding. |
-| 2 | Pilih pasangan **C1 terhadap C4**, ubah rasio ke nilai valid lain | `session_state["base_pairwise"]` tidak `None`. Sel `[0,3]` = nilai baru dan `[3,0]` = `1 / nilai` (resiprokal). Bobot C1–C7 dan CR berubah dari nilai S0. Total bobot aktif tetap `1.0000`. |
-| 3 | Isi rasio tidak valid (`0`) | Muncul `st.error` dari `ValueError`. `base_pairwise` tidak berubah dari langkah 2. |
-| 4 | Tambah **C8** (benefit, skor 1–5) memakai pola form `alur_kriteria_tambahan_dan_peta` | Editor jadi `(5, 10)`, metrik `CR AHP (8 kriteria)` muncul, total bobot `1.0000`. Edit pairwise dari langkah 2 **tetap berlaku** (sel `[0,3]` tidak kembali ke nilai paper). |
-| 5 | Pilih S1 | Bobot S1 dihitung dari bobot hasil langkah 2–4, total `1.0000`, tanpa exception. Tidak ada angka acuan paper untuk kombinasi ini, jadi **jangan assert skor tetap**. Cukup cek konsistensi (total bobot, peringkat 1–5 lengkap). |
-| 6 | Pindah mode peta ke **Per Titik**, catat urutan urgensi `#1–#12` dan paket untuk **N5** | Tabel prioritas berisi 12 baris N1–N12, peringkat unik 1–12 (atau seri sesuai aturan competition ranking). |
-| 7 | Edit kondisi **N5**: kelima skor jadi `1` | Peringkat urgensi N5 **turun** dibanding langkah 6, dan/atau paket rekomendasinya berubah. Ini definisi "peta bergeser". Assert relatif (sebelum vs sesudah), bukan angka tetap. |
-| 8 | Isi skor N5 di luar 1–5 (mis. `7`) | Error menyebut **N5** dan nama kolomnya. Tabel prioritas dan peta per titik tersembunyi. Kembalikan ke `1` setelahnya. |
-| 9 | Ambil isi profil dari *Unduh .json* | JSON valid menurut `validasi_data_profil`, `VERSI_SKEMA_PROFIL = 1`, dan memuat `scenario_id = "S1"`, `matrix` 5×8, `custom_criteria` (C8), `base_pairwise`, `node_conditions` (N5 = 1). |
-| 10 | Klik `reset_button` | Kembali ke paper: editor `(5, 9)`, tanpa C8, `base_pairwise is None`, S0, CR `0.0059`, A5 `0.8665`, 35 nilai sama dengan `muat_kinerja()`. Kondisi titik kembali ke `data/corridor_node_conditions.csv` (lihat pertanyaan terbuka 2). |
-| 11 | Unggah JSON dari langkah 9 lewat *Unggah .json* | Semua state langkah 5–7 pulih: S1, C8, sel pairwise `[0,3]`, N5 = 1, urutan prioritas sama dengan langkah 7. Skor TOPSIS sama persis dengan sebelum reset (bandingkan presisi penuh, bukan string 4 desimal). |
-| 12 | Klik `reset_button` lagi | Sama dengan langkah 10. `data/*.csv` tidak berubah (bandingkan hash file sebelum dan sesudah tes). |
-
-## Skenario tambahan
-
-| Nama | Inti uji |
+| Elemen | Key / akses AppTest |
 | --- | --- |
-| `alur_impor_json_rusak` | Unggah file bukan JSON, JSON tanpa `matrix`, dan JSON dengan `scenario_id = "S9"`. Setiap kasus: error jelas, state aplikasi **tidak** berubah, tanpa exception. |
-| `alur_simpan_profil_lokal` | *Simpan Profil Lokal* menulis ke folder yang di-ignore (`local_profiles/`), bukan ke `data/`. Jalankan di folder sementara (`tmp_path`) supaya tes tidak meninggalkan file. |
-| `alur_reset_pairwise_saja` | Edit pairwise → reset → bobot kembali tepat `0.1837, 0.1045, 0.1837, 0.3031, 0.1045, 0.0602, 0.0602` dan CR `0.00586460`. |
-| `alur_cr_tidak_konsisten` | Rasio pairwise ekstrem (mis. C1:C4 = 9 sementara pasangan lain dibiarkan) → muncul peringatan CR ≥ 0.10, tetapi hasil tetap tampil. Pastikan kalimatnya menyebut CR sebagai aproksimasi. |
+| Editor matriks kinerja | `performance_editor_{editor_version}` lewat `_ubah_sel` |
+| Selector skenario | selectbox `scenario_id` |
+| Form kriteria tambahan C8 | `new_criterion_name`, `new_criterion_unit`, `new_criterion_direction`, `new_criterion_rule_kind`, `new_criterion_val_C8_{i}`, `new_criterion_pair_C8_{Ck}` |
+| Pasangan pairwise C1–C7 | selectbox `base_pairwise_pair` (nilai tuple indeks, mis. `(0, 3)` = C1 terhadap C4) |
+| Rasio pairwise | number_input `base_pairwise_value_{pairwise_editor_version}_{baris}_{kolom}` |
+| Pulihkan pairwise | tombol `reset_pairwise_button` |
+| Mode peta | radio `map_view_mode` (`Koridor` / `Per Titik`) |
+| Kondisi titik | `session_state["node_conditions"]` (lihat *Batasan*) |
+| Profil | tombol `save_local_profile_button`, `load_local_profile_button`, `download_profile_button`, uploader `profile_uploader_{profile_upload_version}` |
+| Reset | tombol `reset_button` |
 
-## Gerbang akhir (Syarat selesai kartu Hari 13)
+## Alur yang diuji
 
-1. `.\.venv\Scripts\python.exe -m pytest -v -rs` → 0 failed, 0 skipped.
-2. `.\.venv\Scripts\python.exe tools/audit_paper_vs_repo.py` → `154/154`, *SEMUA COCOK dengan paper*.
-3. Uji manual di browser dan laptop kedua dicatat di tabel *Laporan uji* pada [demo-script.md](demo-script.md).
-4. Tes baru mengikuti `AGENTS.md` §8: nama Indonesia, tanpa komentar dan docstring.
+### `alur_ekstensi_lengkap`
 
-## Pertanyaan terbuka
+| # | Aksi | Yang dicek |
+| --- | --- | --- |
+| 1 | Buka app | Kondisi paper: S0, CR `0.0059`, A5 `0.8665`, 35 nilai = `muat_kinerja()`, kondisi titik = `reset_kondisi_simpul()`. |
+| 2 | Pairwise C1 terhadap C4 = `0` | Muncul error "positif"; `base_pairwise` tetap `None`. |
+| 3 | Pairwise C1 terhadap C4 = `2` | Sel `[0,3] = 2`, resiprokal `[3,0] = 0.5`. Metrik CR sama dengan `ahp.hitung_ahp` atas matriks baru dan berbeda dari `0.0059`. Total bobot `1.0000`. |
+| 4 | Tambah C8 (benefit, 1–5) | Editor `(5, 10)`, metrik `CR AHP (8 kriteria)`, edit pairwise langkah 3 tetap berlaku. |
+| 5 | Pilih S1 | Skenario `S1 · Biaya`, total bobot `1.0000`. |
+| 6 | Mode **Per Titik** | Tabel prioritas berisi N1–N12. Catat baris N5. |
+| 7 | Kelima skor kondisi N5 = `1` | Nomor prioritas N5 naik (urgensi turun) dan skor urgensi N5 lebih kecil. Dicek relatif, tanpa angka tetap. |
+| 8 | **Simpan Profil Lokal** (ke folder sementara) | JSON lolos `validasi_data_profil`, `scenario_id = S1`, matriks 5×8, satu kriteria tambahan, `base_pairwise[0][3] = 2`, N5 semuanya `1`. |
+| 9 | **Reset** | Kembali ke kondisi paper (langkah 1), termasuk `base_pairwise = None` dan kondisi titik bawaan CSV. |
+| 10 | **Unggah .json** dari langkah 8 | Pesan "berhasil diimpor"; S1, C8, pairwise, dan N5 pulih. Tabel prioritas per titik dan pesan peringkat TOPSIS/SAW sama persis dengan sebelum reset. |
+| 11 | **Reset** lagi | Kondisi paper. Hash SHA-256 semua `data/*.csv` sama dengan sebelum tes. |
 
-1. **Nama file dan fungsi beda antara tracker dan branch Role 1.** Tracker menyebut `prototype/profile_io.py`, `data/node_conditions.csv`, `serialisasi_profil()`, dan `deserialisasi_profil()`. Branch Role 1 memakai `prototype/profiles.py`, `data/corridor_node_conditions.csv`, `serialisasi_profil_json()`, dan `urai_profil_json()`. Tes E2E akan mengikuti apa yang akhirnya masuk ke `main`.
-2. **Nilai awal kondisi titik.** Di branch Role 4, `_nilai_awal_sesi` mengisi `node_conditions` dengan `{}`, bukan nilai dari CSV. Perlu dipastikan apakah *Reset* harus mengembalikan nilai CSV, atau `{}` memang berarti "pakai bawaan".
-3. **Key widget profil dan editor titik.** Tombol simpan, tombol unduh, uploader, dan editor kondisi titik belum punya `key`. Minta Role 4 menambahkan key tetap (mis. `profile_save_button`, `profile_download_button`, `profile_upload`, `node_conditions_editor_{editor_version}`) supaya tes tidak bergantung pada indeks elemen.
-4. **Mengambil isi unduhan di AppTest.** Belum dicek apakah byte `st.download_button` bisa dibaca langsung dari AppTest. Kalau tidak bisa, langkah 9 membangun JSON dari state sesi lewat `buat_data_profil` + `serialisasi_profil_json`, yaitu fungsi yang sama dengan yang dipakai aplikasi.
+### Alur tambahan
+
+| Alur | Yang dicek |
+| --- | --- |
+| `alur_impor_profil_rusak` | Unggah JSON rusak, JSON tanpa `matrix`, dan JSON dengan `scenario_id = "S9"`. Setiap kasus memunculkan "Profil .json tidak valid" dan state aplikasi tetap kondisi paper. |
+| `alur_simpan_dan_muat_profil_lokal` | Tombol *Muat Profil Lokal* nonaktif sebelum ada berkas. Acceptance S1 + A5/C6 = `1` (TOPSIS `1.0000`) → simpan → reset → muat. Hasil `1.0000` kembali dan pesan sukses menyebut jalur berkas sementara. |
+| `alur_pulihkan_pairwise_dan_peringatan_cr` | Pairwise C1 terhadap C4 = `9` membuat CR ≥ 0.10 (dihitung lewat `ahp.hitung_ahp`). Peringatan "CR aproksimasi" muncul, hasil tetap tampil. *Pulihkan pairwise* mengembalikan CR `0.0059` dan A5 `0.8665`. |
+
+Profil lokal di semua alur ditulis ke `TemporaryDirectory` dengan mengganti `prototype.dashboard.JALUR_PROFIL_LOKAL_BAWAAN` di dalam subproses tes, jadi `local_profiles/` di repo tidak tersentuh.
+
+## Batasan
+
+1. **Editor kondisi 12 titik tidak bisa dibuka di AppTest.** Expander *Kondisi 12 Titik* memakai `on_change="rerun"` dan baru tampil terbuka saat ada error. Karena itu, tes mengubah `session_state["node_conditions"]`, yaitu nilai yang sama yang ditulis editor. Pemetaan baris editor ke dict diuji di `tests/test_dashboard.py`.
+2. **Input kondisi titik tidak valid tidak diuji end-to-end.** Saat nilai tidak valid disuntik ke state, expander terbuka dan editor menimpanya dengan nilai dasar (`node_conditions_base`). Aturan validasinya (`validasi_kondisi_simpul`) sudah diuji di `tests/test_data.py`. Pesan error di UI (N5 di luar 1–5 → tabel dan peta per titik tersembunyi) perlu dicek manual di browser.
+3. **Isi tombol *Unduh .json* tidak bisa dibaca di AppTest** (yang tersedia hanya URL media). Tes ekspor memakai *Simpan Profil Lokal*, yang membangun JSON lewat fungsi yang sama (`siapkan_ekspor_profil`).
+4. Angka CR dan urgensi pada kombinasi edit di atas **tidak punya acuan paper**. Tes hanya memastikan UI cocok dengan mesin hitung dan arah perubahannya benar. Ini bukan bukti validitas model.
+
+## Sisa untuk kartu Hari 13
+
+- [x] Tes E2E AppTest di `tests/test_app.py`.
+- [x] `pytest -v -rs` → 205 passed, 0 skipped, 0 failed (lokal, Windows, 2026-12-05).
+- [ ] `tools/audit_paper_vs_repo.py` → 154/154 (butuh `--paper <path naskah paper>`).
+- [ ] Perbarui `data/README.md`, `docs/peta-kode-tim.md`, `docs/demo-script.md`, `docs/model-reference.md`, dan `README.md`.
+- [ ] Uji manual di browser dan laptop kedua, termasuk batasan 1–2 di atas, lalu catat di [demo-script.md](demo-script.md).
