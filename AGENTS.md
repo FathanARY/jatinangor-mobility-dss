@@ -47,7 +47,8 @@ data/               README.md (kamus data), 4 CSV Paper UTS (alternatives, crite
 tests/              test_*.py dan fixtures/expected_rankings.csv (regresi dari paper)
 docs/               model-reference.md, work-plan.md, peta-kode-tim.md, demo-script.md,
                     catatan-temuan-lanjutan.md, ringkasan-proyek-dan-role1.md,
-                    panduan-data-nyata.md, laporan-audit-role1.md, serah-terima-dataset-role1.md
+                    panduan-data-nyata.md, laporan-audit-role1.md, serah-terima-dataset-role1.md,
+                    paper/ (naskah paper UAS + img/ gambar)
 tools/              audit_paper_vs_repo.py (audit data/*.csv terhadap naskah paper)
 ```
 
