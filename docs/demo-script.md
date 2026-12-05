@@ -77,4 +77,18 @@ Isi setelah uji selesai.
 
 | Tanggal | Laptop / OS | Python | `pytest` | Alur §1 | Kasus §2 | Ekstensi §3 | Catatan |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | | |
+| 2026-12-05 | Laptop utama (Syamil) / Windows 11 Pro, Chrome headless otomatis | 3.13.5 | 205 passed, 0 skipped | Lulus | Lulus | Lulus, 1 temuan UI | `main` @ `c9fdd93`. Rincian di bawah. |
+
+### Rincian uji 2026-12-05 (laptop utama)
+
+- **§1:** semua angka sesuai tabel di atas, termasuk opsional S2 (A5 `0.8939`) dan S3 (A5 `0.8976`, A2 `0.6657`). Setelah reset, skor A5 kembali `0.8665`, yang hanya mungkin jika matriks kembali ke Tabel IV.
+- **§2:** kelima kasus tidak valid menampilkan pesan dengan sel/kriteria yang tepat. Tabel peringkat, grafik, dan peta tersembunyi. A4/C7 = `2.5` diterima.
+- **§3:**
+  - Pairwise C1/C4 = `2` memberi resiprokal `0.500000` dan CR `0.0215`. Rasio `9` memberi peringatan CR `0.1215` dengan hasil tetap tampil. *Pulihkan pairwise* mengembalikan CR `0.0059`.
+  - N5 = `1` menurunkan N5 dari #2 ke #12 (urgensi `0.00`). N5 kemacetan = `7` memunculkan error `N5, congestion_score harus di antara 1 dan 5 (diterima 7).` dan menyembunyikan peta serta tabel Per Titik.
+  - Unggah ulang JSON setelah reset memulihkan tabel #1–#12 persis sama. File bukan JSON ditolak tanpa mengubah state. Simpan → reset → muat profil lokal berhasil, dan `git status` tetap bersih.
+- **Terverifikasi sebagian:** Chrome headless membatalkan unduhan *Unduh .json*. URL yang dibuka tombol itu sudah dicek: mengembalikan `profil-dss-jatinangor.json` (`Content-Disposition: attachment`, JSON valid, bisa diunggah ulang). Klik sekali di browser biasa saat uji laptop kedua.
+- **Temuan UI:** panel *Edit Pairwise AHP C1–C7* tertutup sendiri saat peringatan CR muncul atau hilang. Dicatat di [catatan-temuan-lanjutan.md](catatan-temuan-lanjutan.md).
+- Screenshot bukti (termasuk cadangan presentasi S0 dan S1) disimpan di luar repo, di folder `bukti-uji-manual/` milik Syamil.
+
+Uji **laptop kedua** belum dilakukan.
