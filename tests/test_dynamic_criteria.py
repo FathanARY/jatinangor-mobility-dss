@@ -90,6 +90,56 @@ def test_skenario_menjaga_bobot_tetap_dan_menskala_kriteria_tambahan() -> None:
     assert "C8" in catatan_s1 and "C9" in catatan_s1 and "0,70" in catatan_s1
 
 
+def test_perbarui_sel_pada_matriks_9_kriteria_cocok_dengan_skenario() -> None:
+    matriks_dasar = ahp.muat_matriks_perbandingan()
+    matriks_9 = ahp.perluas_matriks_perbandingan(matriks_dasar, [[1.0] * 7, [2.0] * 8])
+    id_kriteria_9 = (*ahp.ID_KRITERIA, "C8", "C9")
+    hasil_sebelum = ahp.hitung_ahp_dinamis(matriks_9, id_kriteria_9)
+
+    matriks_diubah = ahp.perbarui_sel_perbandingan(matriks_9, "C8", "C4", 3.0)
+
+    assert matriks_diubah.shape == (9, 9)
+    assert matriks_diubah[7, 3] == 3.0
+    assert matriks_diubah[3, 7] == pytest.approx(1.0 / 3.0, abs=1e-15)
+    assert np.array_equal(matriks_diubah[:7, :7], matriks_dasar)
+    assert np.array_equal(np.diag(matriks_diubah), np.ones(9))
+    assert matriks_9[7, 3] == 1.0
+
+    hasil = ahp.hitung_ahp_dinamis(matriks_diubah, id_kriteria_9)
+    assert hasil.bobot.sum() == pytest.approx(1.0, abs=1e-12)
+    assert not np.array_equal(hasil.bobot, hasil_sebelum.bobot)
+    assert hasil.cr != hasil_sebelum.cr
+
+    for id_skenario in scenarios.ID_SKENARIO:
+        bobot = scenarios.bobot_aktif(id_skenario, hasil.bobot, id_kriteria=id_kriteria_9)
+        assert bobot.shape == (9,)
+        assert bobot.sum() == pytest.approx(1.0, abs=1e-12)
+
+
+def test_perbarui_sel_pada_batas_15_kriteria_cocok_dengan_skenario() -> None:
+    matriks_dasar = ahp.muat_matriks_perbandingan()
+    matriks_15 = ahp.perluas_matriks_perbandingan(
+        matriks_dasar, [[1.0] * ukuran for ukuran in range(7, 15)]
+    )
+    id_kriteria_15 = tuple(f"C{nomor}" for nomor in range(1, 16))
+
+    matriks_diubah = ahp.perbarui_sel_perbandingan(matriks_15, "C15", "C1", 2.0)
+    hasil = ahp.hitung_ahp_dinamis(matriks_diubah, id_kriteria_15)
+
+    assert matriks_diubah.shape == (15, 15)
+    assert matriks_diubah[14, 0] == 2.0
+    assert matriks_diubah[0, 14] == 0.5
+    assert hasil.bobot.shape == (15,)
+    assert hasil.bobot.sum() == pytest.approx(1.0, abs=1e-12)
+    assert ahp.ambil_indeks_acak(15) == 1.59
+
+    for id_skenario in ("S1", "S2", "S3"):
+        bobot = scenarios.bobot_aktif(id_skenario, hasil.bobot, id_kriteria=id_kriteria_15)
+        assert bobot.sum() == pytest.approx(1.0, abs=1e-12)
+        for id_kriteria, nilai_tetap in scenarios.BOBOT_TETAP[id_skenario].items():
+            assert bobot[id_kriteria_15.index(id_kriteria)] == pytest.approx(nilai_tetap, abs=1e-15)
+
+
 def test_kriteria_tambahan_menolak_biaya_dengan_rentang_nol_sampai_100() -> None:
     spesifikasi, pesan_kesalahan = buat_kriteria_tambahan(
         id_kriteria="C8",

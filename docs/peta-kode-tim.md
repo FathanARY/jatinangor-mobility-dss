@@ -8,9 +8,10 @@ Panduan singkat 1 halaman agar seluruh anggota tim memahami alur kode di `protot
 
 ```mermaid
 flowchart LR
-    CSV["data/*.csv (6 file)"] --> Data["data.py<br/>Muat & validasi matriks"]
+    CSV["data/*.csv (7 file)"] --> Data["data.py<br/>Muat & validasi matriks + 12 titik"]
     CSV --> AHP["ahp.py<br/>Hitung bobot S0 & CR (7x7 / nxn)"]
     CSV --> Spatial["spatial.py<br/>Titik simpul & alur koridor"]
+    Data --> Prof["profiles.py<br/>Simpan & muat profil JSON"]
     AHP --> Scen["scenarios.py<br/>Bobot aktif S0–S3"]
     Data --> Rank["ranking.py<br/>Skor TOPSIS & SAW + peringkat"]
     Scen --> Rank
@@ -30,11 +31,12 @@ Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. E
 
 | File | Peran | Fungsi Utama | Input → Output Singkat |
 |---|---|---|---|
-| `data.py` | Role 1 | `muat_alternatif()`, `muat_kriteria()`, `muat_penanda_manfaat()`, `muat_kinerja()`, `validasi_kinerja()`, `reset_kinerja()` | CSV `data/` → list dict, mask boolean, matriks kinerja, dan daftar error validasi (mendukung kriteria kustom `C8+`). |
+| `data.py` | Role 1 | `muat_alternatif()`, `muat_kriteria()`, `muat_penanda_manfaat()`, `muat_kinerja()`, `validasi_kinerja()`, `reset_kinerja()`, `muat_kondisi_simpul()`, `validasi_kondisi_simpul()` | CSV `data/` → list dict, mask boolean, matriks kinerja, kondisi 12 titik `N1`–`N12`, dan daftar error validasi (mendukung kriteria kustom `C8+`). |
+| `profiles.py` | Role 1 | `buat_data_profil()`, `validasi_data_profil()`, `serialisasi_profil_json()`, `urai_profil_json()`, `simpan_profil_lokal()`, `muat_profil_lokal()` | State simulasi (`scenario_id`, `matrix`, `custom_criteria`, `base_pairwise`, `node_conditions`) ↔ JSON skema v1 tervalidasi. |
 | `ahp.py` | Role 2 | `muat_matriks_perbandingan()`, `hitung_ahp()`, `hitung_ahp_dinamis()`, `ambil_indeks_acak()` | `ahp_pairwise.csv` (atau matriks $n \times n$ dinamis) → `HasilAHP` berisi `(bobot, cr)` + `.lambda_max`, `.ci`. |
 | `scenarios.py` | Role 2 | `bobot_aktif(id_skenario, bobot_dasar, id_kriteria=...)`, `catatan_skenario()` | ID skenario (`S0`–`S3`) + bobot dasar → vektor bobot aktif berjumlah `1.0` (ikut menskalakan kriteria kustom jika ada). |
 | `ranking.py` | Role 3 | `skor_topsis()`, `skor_saw()`, `urutkan_skor()` | `(matriks, bobot, penanda_manfaat)` → skor `(5,)` dan dict peringkat `{"A1": {"score": ..., "rank": ...}, ...}`. |
-| `spatial.py` | Role 4 | `muat_simpul_koridor()`, `muat_alur_koridor()`, `buat_rekomendasi_spasial()`, `buat_detail_simpul()` | CSV spasial + hasil TOPSIS + filter moda → koordinat titik & busur siap-render untuk peta koridor Jatinangor. |
+| `spatial.py` | Role 3 & Role 4 | Role 3: `buat_rekomendasi_per_simpul()`; Role 4: `muat_simpul_koridor()`, `muat_alur_koridor()`, `buat_rekomendasi_spasial()`, `buat_detail_simpul()` | Kondisi N1–N12 + bobot AHP + skor TOPSIS → urgensi, peringkat, paket, alasan, dan warna per titik; fungsi Role 4 menyiapkan koordinat dan alur untuk peta koridor. |
 | `dashboard.py` | Role 4 | `susun_baris_editor()`, `ambil_matriks_dari_baris()`, `susun_ringkasan_dasbor()`, `susun_kriteria_aktif()`, `format_*()` | Matriks editor, skenario, & kriteria kustom → `RingkasanDasbor` lengkap + baris tabel/grafik 4 desimal + label paket sehari-hari. |
 | `app.py` | Role 4 | `tampilkan_dasbor()` | Interaksi browser → editor 5×$n$, panel kriteria kustom `C8–C15`, pilih S0–S3, tabel TOPSIS/SAW, grafik, peta PyDeck, dan tombol reset. |
 

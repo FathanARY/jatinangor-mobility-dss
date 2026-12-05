@@ -55,6 +55,22 @@ Pure Python with NumPy only; it never imports Streamlit and holds no mutable glo
 | `muat_kinerja(jalur_csv=CSV_KINERJA_BAWAAN)` | `np.ndarray` of `float`, shape `(5, 7)`, rows A1–A5, columns C1–C7 |
 | `validasi_kinerja(matriks)` | `list[str]`; empty means valid |
 | `reset_kinerja()` | fresh copy of the paper matrix |
+| `muat_kondisi_simpul(jalur_csv=CSV_KONDISI_SIMPUL_BAWAAN)` | `dict[str, dict[str, float]]` keyed by `N1`–`N12` for 5 condition columns (`1–5`) |
+| `validasi_kondisi_simpul(kondisi_per_simpul)` | `list[str]`; empty means valid (checks `N1`–`N12`, 5 columns, finite `1–5`) |
+| `reset_kondisi_simpul(jalur_csv=CSV_KONDISI_SIMPUL_BAWAAN)` | fresh copy of default node conditions from `data/corridor_node_conditions.csv` |
+
+### Role 1 profile persistence (`prototype/profiles.py`)
+
+Pure Python with NumPy and stdlib only; it never imports Streamlit and holds no mutable global state. Uses versioned JSON schema (`VERSI_SKEMA_PROFIL = 1`) covering `scenario_id`, `matrix`, `custom_criteria`, `base_pairwise`, and `node_conditions`.
+
+| Function | Returns |
+| --- | --- |
+| `buat_data_profil(...)` | `dict` matching schema v1 (`list` matrices at full float precision) |
+| `validasi_data_profil(data_profil)` | `list[str]`; empty means valid (never raises) |
+| `serialisasi_profil_json(data_profil)` | validated UTF-8 JSON string (`allow_nan=False`); raises `ValueError` if invalid |
+| `urai_profil_json(sumber)` | `(profil_siap, [])` with NumPy arrays restored, or `(None, errors)` |
+| `simpan_profil_lokal(data_profil, jalur_berkas)` | writes validated JSON to disk and returns `Path` |
+| `muat_profil_lokal(jalur_berkas)` | `(profil_siap, [])` or `(None, errors)` |
 
 Two behaviours the dashboard depends on:
 
@@ -111,11 +127,34 @@ To support exploratory sensitivity analysis beyond the seven paper criteria (`C1
 
 ## Conceptual spatial corridor map (`prototype/spatial.py`)
 
-Two supplementary UTF-8 CSV files map the five paper intervention packages (`A1–A5`) onto conceptual transfer nodes and movement flows along the Jatinangor higher-education corridor without altering any paper CSV:
+Three supplementary UTF-8 CSV files map the five paper intervention packages (`A1–A5`) onto conceptual transfer nodes and movement flows along the Jatinangor higher-education corridor without altering any paper CSV:
 
 | File | Structure | Used by |
 | --- | --- | --- |
 | `data/corridor_nodes.csv` | Twelve actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Angkot IPDN, IPDN B, IPDN A, IKOPIN, Halte ITB, Toserba Griya, Jatos, Unpad, Arnes Shuttle, Lintas Shuttle, Bhisa Shuttle, Gerlam Unpad) tagged by transport mode (`Bus`, `Angkot`, `Bus & Angkot`, `Shuttle Bus`) | `prototype/spatial.py` and PyDeck map |
+| `data/corridor_node_conditions.csv` | Five conceptual 1–5 condition scores for each point N1–N12; fractional values are allowed | `prototype/data.py`: `muat_kondisi_simpul()`, `validasi_kondisi_simpul()`; `prototype/spatial.py`: point-level priority |
 | `data/corridor_transfers.csv` | Directional transfer segments and actions keyed by `alternative` (`A1–A5`), `from_node`, and `to_node` | `prototype/spatial.py` and PyDeck map |
 
 `prototype/spatial.py` is pure Python (no Streamlit or PyDeck imports). It translates the active TOPSIS ranking into highlighted recommendation nodes and transfer arcs (including rank-1 tie unions, mode filtering across `Bus`/`Angkot`/`Shuttle Bus`, and optional package previews). While stop coordinates reflect actual Jatinangor transit stop locations supplied by the team, package-to-transfer mappings remain **conceptual sensitivity illustrations** rather than field traffic surveys, and all spatial outputs are hidden automatically whenever matrix validation fails.
+
+
+### Per-point priority and package recommendation
+
+`buat_rekomendasi_per_simpul(simpul, kondisi_simpul, bobot_aktif, id_kriteria, skor_topsis, alternatif)` returns 12 records ordered by urgency. It first calls `validasi_kondisi_simpul()`; invalid condition data raises `ValueError`. The weight vector is paired with `id_kriteria`, so C1, C2, C4, and C5 are read by ID even when extra criteria are active.
+
+The flow score is the mean of congestion and drop-off disorder. Urgency is the weighted mean of flow (weight C1 + C2), pedestrian conflict (C4), and feeder gap (C5), converted from 1–5 to 0–100 with `25 × (weighted_mean − 1)`. Implementation complexity does not reduce the urgency score; it only controls A5 eligibility.
+
+A5 is selected when at least two of the four issue scores are `>= 4` and implementation complexity is `< 4`. Otherwise, the highest issue selects A1 (drop-off disorder), A2 (pedestrian conflict), A3 (congestion), or A4 (feeder gap). If the highest issue is tied, the active TOPSIS score breaks the tie; TOPSIS scores within `1e-12` are tied and the lower package ID wins. When all four issue scores equal `1`, the package is still chosen among A1–A4 by the same TOPSIS tie rule and the reason is `Urgensi minimum`.
+
+Urgency ranks use descending full-precision scores and competition ranking with tolerance `1e-12` (`1, 1, 3`). Points within a tied group are ordered by numeric point ID (for example, N2 before N10). RGBA colors are gray below 50, orange from 50 to below 75, and red from 75 upward. Machine-precision differences within `1e-12` of a color threshold are treated as that exact threshold.
+
+Each returned record has this handoff contract for Role 4:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `node_id` | `str` | Point ID (`N1`–`N12`) |
+| `skor_urgensi` | `float` | Urgency score from 0 to 100 |
+| `peringkat_urgensi` | `int` | Competition rank among 12 points |
+| `kode_paket` | `str` | Recommended package (`A1`–`A5`) |
+| `alasan` | `str` | Short recommendation reason for the point tooltip |
+| `warna_rgba` | `list[int]` | RGBA color for the point marker |

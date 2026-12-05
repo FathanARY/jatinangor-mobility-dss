@@ -6,7 +6,12 @@ import math
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from prototype.data import DIREKTORI_DATA, ID_ALTERNATIF
+from prototype.data import (
+    DIREKTORI_DATA,
+    ID_ALTERNATIF,
+    ID_SIMPUL,
+    validasi_kondisi_simpul,
+)
 
 CSV_SIMPUL_KORIDOR: Path = DIREKTORI_DATA / "corridor_nodes.csv"
 CSV_ALUR_KORIDOR: Path = DIREKTORI_DATA / "corridor_transfers.csv"
@@ -499,6 +504,276 @@ def buat_detail_simpul(
     }
 
 
+_PAKET_MASALAH: tuple[tuple[str, str, str], ...] = (
+    ("A1", "dropoff_disorder_score", "Gangguan drop-off"),
+    ("A2", "pedestrian_conflict_score", "Konflik penyeberangan"),
+    ("A3", "congestion_score", "Kemacetan"),
+    ("A4", "feeder_gap_score", "Kesenjangan feeder"),
+)
+
+
+def _ubah_nilai_rekomendasi(nilai: object, label: str) -> float:
+    if isinstance(nilai, bool) or isinstance(nilai, complex):
+        raise ValueError(f"{label} harus berupa angka hingga.")
+    try:
+        angka = float(nilai)
+    except (TypeError, ValueError, OverflowError) as galat:
+        raise ValueError(f"{label} harus berupa angka hingga.") from galat
+    if not math.isfinite(angka):
+        raise ValueError(f"{label} harus berupa angka hingga.")
+    return angka
+
+
+def _pasangkan_bobot_kriteria(
+    bobot_aktif: Sequence[float],
+    id_kriteria: Sequence[str],
+) -> dict[str, float]:
+    if len(bobot_aktif) != len(id_kriteria):
+        raise ValueError(
+            "Jumlah bobot aktif harus sama dengan jumlah ID kriteria."
+        )
+
+    daftar_id = [str(id_kriteria_saat_ini).strip() for id_kriteria_saat_ini in id_kriteria]
+    if any(not id_kriteria_saat_ini for id_kriteria_saat_ini in daftar_id):
+        raise ValueError("ID kriteria tidak boleh kosong.")
+    if len(set(daftar_id)) != len(daftar_id):
+        raise ValueError("ID kriteria tidak boleh duplikat.")
+
+    hasil: dict[str, float] = {}
+    for id_kriteria_saat_ini, nilai_bobot in zip(daftar_id, bobot_aktif):
+        bobot = _ubah_nilai_rekomendasi(
+            nilai_bobot, f"Bobot {id_kriteria_saat_ini}"
+        )
+        if bobot < 0.0:
+            raise ValueError(f"Bobot {id_kriteria_saat_ini} tidak boleh negatif.")
+        hasil[id_kriteria_saat_ini] = bobot
+
+    kriteria_wajib = ("C1", "C2", "C4", "C5")
+    kriteria_hilang = [
+        id_kriteria_saat_ini
+        for id_kriteria_saat_ini in kriteria_wajib
+        if id_kriteria_saat_ini not in hasil
+    ]
+    if kriteria_hilang:
+        raise ValueError(
+            "Bobot aktif tidak memuat kriteria yang diperlukan: "
+            f"{', '.join(kriteria_hilang)}."
+        )
+
+    jumlah_bobot = sum(hasil[id_kriteria_saat_ini] for id_kriteria_saat_ini in kriteria_wajib)
+    if jumlah_bobot <= 0.0:
+        raise ValueError("Jumlah bobot C1, C2, C4, dan C5 harus lebih besar dari 0.")
+    return hasil
+
+
+def _pasangkan_skor_topsis(skor_topsis: Sequence[float]) -> dict[str, float]:
+    if len(skor_topsis) != len(ID_ALTERNATIF):
+        raise ValueError(
+            f"Vektor skor TOPSIS harus berisi {len(ID_ALTERNATIF)} skor A1–A5."
+        )
+    return {
+        id_alternatif: _ubah_nilai_rekomendasi(
+            skor, f"Skor TOPSIS {id_alternatif}"
+        )
+        for id_alternatif, skor in zip(ID_ALTERNATIF, skor_topsis)
+    }
+
+
+def _pilih_paket_per_simpul(
+    kondisi: Mapping[str, object],
+    skor_per_alternatif: Mapping[str, float],
+) -> tuple[str, str]:
+    skor_masalah = {
+        id_alternatif: float(kondisi[kolom_kondisi])
+        for id_alternatif, kolom_kondisi, _ in _PAKET_MASALAH
+    }
+    kompleksitas = float(kondisi["implementation_complexity"])
+    jumlah_masalah_tinggi = sum(nilai >= 4.0 for nilai in skor_masalah.values())
+
+    if jumlah_masalah_tinggi >= 2 and kompleksitas < 4.0:
+        return (
+            "A5",
+            "Minimal dua masalah memiliki skor 4 atau lebih dan kompleksitas di bawah 4.",
+        )
+
+    skor_maksimum = max(skor_masalah.values())
+    kandidat = [
+        (id_alternatif, label_masalah)
+        for id_alternatif, kolom_kondisi, label_masalah in _PAKET_MASALAH
+        if skor_masalah[id_alternatif] == skor_maksimum
+    ]
+
+    if all(nilai == 1.0 for nilai in skor_masalah.values()):
+        kandidat = [
+            (id_alternatif, label_masalah)
+            for id_alternatif, _, label_masalah in _PAKET_MASALAH
+        ]
+        return _pilih_kandidat_topsis(
+            kandidat, skor_per_alternatif, alasan_awal="Urgensi minimum"
+        )
+
+    if len(kandidat) == 1:
+        return kandidat[0][0], f"{kandidat[0][1]} menjadi masalah tertinggi."
+
+    nama_masalah = " dan ".join(label for _, label in kandidat)
+    return _pilih_kandidat_topsis(
+        kandidat,
+        skor_per_alternatif,
+        alasan_awal=f"{nama_masalah} sama tinggi",
+    )
+
+
+def _pilih_kandidat_topsis(
+    kandidat: Sequence[tuple[str, str]],
+    skor_per_alternatif: Mapping[str, float],
+    *,
+    alasan_awal: str,
+) -> tuple[str, str]:
+    skor_tertinggi = max(skor_per_alternatif[id_alternatif] for id_alternatif, _ in kandidat)
+    kandidat_seri = [
+        id_alternatif
+        for id_alternatif, _ in kandidat
+        if skor_tertinggi - skor_per_alternatif[id_alternatif] <= 1e-12
+    ]
+    id_terpilih = min(kandidat_seri, key=lambda id_alternatif: int(id_alternatif[1:]))
+    if alasan_awal == "Urgensi minimum":
+        return id_terpilih, alasan_awal
+    if len(kandidat_seri) > 1:
+        return (
+            id_terpilih,
+            f"{alasan_awal}; TOPSIS seri, dipilih {id_terpilih} berdasarkan urutan kode paket.",
+        )
+    return id_terpilih, f"{alasan_awal}; TOPSIS memilih {id_terpilih}."
+
+
+def _warna_urgensi(skor_urgensi: float) -> list[int]:
+    dekat_50 = math.isclose(skor_urgensi, 50.0, rel_tol=0.0, abs_tol=1e-12)
+    dekat_75 = math.isclose(skor_urgensi, 75.0, rel_tol=0.0, abs_tol=1e-12)
+    if skor_urgensi < 50.0 and not dekat_50:
+        return [148, 163, 184, 230]
+    if skor_urgensi < 75.0 and not dekat_75:
+        return [245, 158, 11, 235]
+    return [239, 68, 68, 245]
+
+
+def buat_rekomendasi_per_simpul(
+    simpul: Sequence[Mapping[str, Any]],
+    kondisi_simpul: Mapping[str, Mapping[str, object]],
+    bobot_aktif: Sequence[float],
+    id_kriteria: Sequence[str],
+    skor_topsis: Sequence[float],
+    alternatif: Sequence[Mapping[str, str]],
+) -> list[dict[str, Any]]:
+    pesan_kesalahan = validasi_kondisi_simpul(kondisi_simpul)
+    if pesan_kesalahan:
+        raise ValueError("Data kondisi simpul tidak valid: " + "; ".join(pesan_kesalahan))
+
+    simpul_per_id: dict[str, Mapping[str, Any]] = {}
+    for data_simpul in simpul:
+        id_simpul = str(data_simpul.get("node_id", "")).strip()
+        if not id_simpul:
+            raise ValueError("Setiap metadata simpul harus memiliki node_id.")
+        if id_simpul in simpul_per_id:
+            raise ValueError(f"Metadata simpul duplikat: {id_simpul}.")
+        simpul_per_id[id_simpul] = data_simpul
+
+    id_simpul_hilang = [id_simpul for id_simpul in ID_SIMPUL if id_simpul not in simpul_per_id]
+    id_simpul_tidak_dikenal = [
+        id_simpul for id_simpul in simpul_per_id if id_simpul not in ID_SIMPUL
+    ]
+    if id_simpul_hilang or id_simpul_tidak_dikenal:
+        bagian_pesan = []
+        if id_simpul_hilang:
+            bagian_pesan.append(f"metadata titik hilang: {', '.join(id_simpul_hilang)}")
+        if id_simpul_tidak_dikenal:
+            bagian_pesan.append(f"ID titik tidak dikenal: {', '.join(id_simpul_tidak_dikenal)}")
+        raise ValueError("; ".join(bagian_pesan) + ".")
+
+    bobot_per_kriteria = _pasangkan_bobot_kriteria(bobot_aktif, id_kriteria)
+    skor_per_alternatif = _pasangkan_skor_topsis(skor_topsis)
+    id_alternatif_input = [str(entri.get("alternative", "")).strip() for entri in alternatif]
+    if tuple(id_alternatif_input) != ID_ALTERNATIF:
+        raise ValueError("Daftar alternatif harus berurutan A1–A5.")
+
+    bobot_arus = bobot_per_kriteria["C1"] + bobot_per_kriteria["C2"]
+    jumlah_bobot = bobot_arus + bobot_per_kriteria["C4"] + bobot_per_kriteria["C5"]
+    hasil: list[dict[str, Any]] = []
+
+    for id_simpul in ID_SIMPUL:
+        kondisi = kondisi_simpul[id_simpul]
+        kemacetan = _ubah_nilai_rekomendasi(
+            kondisi["congestion_score"], f"{id_simpul}, congestion_score"
+        )
+        konflik_penyeberangan = _ubah_nilai_rekomendasi(
+            kondisi["pedestrian_conflict_score"],
+            f"{id_simpul}, pedestrian_conflict_score",
+        )
+        gangguan_dropoff = _ubah_nilai_rekomendasi(
+            kondisi["dropoff_disorder_score"], f"{id_simpul}, dropoff_disorder_score"
+        )
+        kesenjangan_feeder = _ubah_nilai_rekomendasi(
+            kondisi["feeder_gap_score"], f"{id_simpul}, feeder_gap_score"
+        )
+
+        arus = (kemacetan + gangguan_dropoff) / 2.0
+        rata_rata_lebih = math.fsum(
+            (
+                bobot_arus * (arus - 1.0),
+                bobot_per_kriteria["C4"] * (konflik_penyeberangan - 1.0),
+                bobot_per_kriteria["C5"] * (kesenjangan_feeder - 1.0),
+            )
+        ) / jumlah_bobot
+        skor_urgensi = 25.0 * rata_rata_lebih
+
+        kondisi_untuk_paket = {
+            "congestion_score": kemacetan,
+            "pedestrian_conflict_score": konflik_penyeberangan,
+            "dropoff_disorder_score": gangguan_dropoff,
+            "feeder_gap_score": kesenjangan_feeder,
+            "implementation_complexity": _ubah_nilai_rekomendasi(
+                kondisi["implementation_complexity"],
+                f"{id_simpul}, implementation_complexity",
+            ),
+        }
+        kode_paket, alasan = _pilih_paket_per_simpul(
+            kondisi_untuk_paket, skor_per_alternatif
+        )
+        hasil.append(
+            {
+                "node_id": id_simpul,
+                "skor_urgensi": skor_urgensi,
+                "peringkat_urgensi": 0,
+                "kode_paket": kode_paket,
+                "alasan": alasan,
+                "warna_rgba": _warna_urgensi(skor_urgensi),
+            }
+        )
+
+    hasil_terurut = sorted(hasil, key=lambda entri: -float(entri["skor_urgensi"]))
+    kelompok: list[list[dict[str, Any]]] = []
+    for entri in hasil_terurut:
+        if not kelompok:
+            kelompok.append([entri])
+            continue
+        skor_acuan = float(kelompok[-1][0]["skor_urgensi"])
+        if skor_acuan - float(entri["skor_urgensi"]) <= 1e-12:
+            kelompok[-1].append(entri)
+        else:
+            kelompok.append([entri])
+
+    hasil_akhir: list[dict[str, Any]] = []
+    jumlah_sebelumnya = 0
+    for kelompok_skor in kelompok:
+        kelompok_skor.sort(key=lambda entri: int(str(entri["node_id"])[1:]))
+        peringkat = jumlah_sebelumnya + 1
+        for entri in kelompok_skor:
+            entri["peringkat_urgensi"] = peringkat
+            hasil_akhir.append(entri)
+        jumlah_sebelumnya += len(kelompok_skor)
+
+    return hasil_akhir
+
+
 __all__ = [
     "WARNA_ASAL_ALTERNATIF",
     "WARNA_TUJUAN_ALTERNATIF",
@@ -512,6 +787,7 @@ __all__ = [
     "WARNA_SIMPUL_SERI",
     "MODA_TRANSPORTASI",
     "buat_detail_simpul",
+    "buat_rekomendasi_per_simpul",
     "buat_rekomendasi_spasial",
     "muat_simpul_koridor",
     "muat_alur_koridor",

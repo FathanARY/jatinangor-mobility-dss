@@ -13,12 +13,14 @@ from prototype.ahp import (
     RI_7,
     HasilAHP,
     hitung_ahp,
+    hitung_ahp_dinamis,
     hitung_konsistensi,
     hitung_bobot,
     kalkulasi_ahp,
     ambil_ahp_dasar,
     muat_matriks_perbandingan,
     normalisasi_kolom_perbandingan,
+    perbarui_sel_perbandingan,
 )
 
 
@@ -167,3 +169,106 @@ def test_muat_matriks_perbandingan_terima_utf8_bom(tmp_path: Path) -> None:
 
     matriks_dimuat = muat_matriks_perbandingan(csv_bom)
     assert np.array_equal(matriks_dimuat, muat_matriks_perbandingan(CSV_PERBANDINGAN_BAWAAN))
+
+
+def test_perbarui_sel_mengisi_resiprokal_otomatis_dan_diagonal_tetap() -> None:
+    matriks = muat_matriks_perbandingan()
+    matriks_baru = perbarui_sel_perbandingan(matriks, 0, 3, 0.25)
+
+    assert matriks_baru.shape == (7, 7)
+    assert matriks_baru[0, 3] == 0.25
+    assert matriks_baru[3, 0] == 4.0
+    assert np.array_equal(np.diag(matriks_baru), np.ones(7))
+    sel_berubah = {tuple(sel) for sel in np.argwhere(matriks_baru != matriks).tolist()}
+    assert sel_berubah == {(0, 3), (3, 0)}
+
+
+def test_perbarui_sel_menerima_indeks_dan_id_kriteria() -> None:
+    matriks = muat_matriks_perbandingan()
+    dengan_indeks = perbarui_sel_perbandingan(matriks, 0, 5, 9.0)
+    dengan_id = perbarui_sel_perbandingan(matriks, "C1", "C6", 9.0)
+    dengan_id_kecil = perbarui_sel_perbandingan(matriks, " c1 ", "c6", 9.0)
+
+    assert np.array_equal(dengan_indeks, dengan_id)
+    assert np.array_equal(dengan_indeks, dengan_id_kecil)
+    assert dengan_id[5, 0] == 1.0 / 9.0
+
+
+def test_perbarui_sel_tidak_mengubah_matriks_masukan_maupun_csv() -> None:
+    isi_csv_awal = CSV_PERBANDINGAN_BAWAAN.read_bytes()
+    matriks = muat_matriks_perbandingan()
+    salinan = matriks.copy()
+
+    matriks_baru = perbarui_sel_perbandingan(matriks, 1, 3, 0.5)
+
+    assert matriks_baru is not matriks
+    assert np.array_equal(matriks, salinan)
+    assert CSV_PERBANDINGAN_BAWAAN.read_bytes() == isi_csv_awal
+    assert muat_matriks_perbandingan()[1, 3] == 0.333
+    assert f"{hitung_ahp().cr:.8f}" == "0.00586460"
+
+
+def test_perbarui_sel_dengan_nilai_sama_mempertahankan_matriks_dan_cr_dasar() -> None:
+    matriks = muat_matriks_perbandingan()
+    matriks_baru = perbarui_sel_perbandingan(matriks, 0, 3, 0.5)
+
+    assert np.array_equal(matriks_baru, matriks)
+    assert f"{hitung_ahp(matriks_baru).cr:.8f}" == "0.00586460"
+
+
+def test_perbarui_sel_menghitung_ulang_bobot_dan_cr() -> None:
+    matriks = muat_matriks_perbandingan()
+    hasil_dasar = hitung_ahp(matriks)
+    matriks_baru = perbarui_sel_perbandingan(matriks, "C1", "C6", 9.0)
+
+    hasil = hitung_ahp(matriks_baru)
+    hasil_dinamis = hitung_ahp_dinamis(matriks_baru, ID_KRITERIA)
+
+    assert np.array_equal(hasil.bobot, hasil_dinamis.bobot)
+    assert np.array_equal(hasil.bobot, hitung_bobot(matriks_baru))
+    assert hasil.bobot.sum() == pytest.approx(1.0, abs=1e-12)
+    assert not np.array_equal(hasil.bobot, hasil_dasar.bobot)
+    assert hasil.cr != hasil_dasar.cr
+    assert hasil.cr == pytest.approx(0.02149887130899929, abs=1e-12)
+
+
+def test_perbarui_sel_diagonal_hanya_menerima_satu() -> None:
+    matriks = muat_matriks_perbandingan()
+
+    assert np.array_equal(perbarui_sel_perbandingan(matriks, 2, 2, 1.0), matriks)
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(matriks, 2, 2, 2.0)
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(matriks, "C3", "C3", 0.5)
+
+
+@pytest.mark.parametrize("nilai", [0.0, -2.0, np.nan, np.inf, -np.inf, "abc", None])
+def test_perbarui_sel_menolak_nilai_tidak_valid(nilai: object) -> None:
+    matriks = muat_matriks_perbandingan()
+
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(matriks, 0, 1, nilai)
+
+
+@pytest.mark.parametrize(
+    ("baris", "kolom"),
+    [(7, 0), (0, 7), (-1, 0), ("C8", "C1"), ("C0", "C1"), ("X1", "C1"), ("C", "C1"), (1.5, 0), (True, 0), (None, 0)],
+)
+def test_perbarui_sel_menolak_baris_atau_kolom_di_luar_matriks(baris: object, kolom: object) -> None:
+    matriks = muat_matriks_perbandingan()
+
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(matriks, baris, kolom, 2.0)
+
+
+def test_perbarui_sel_menolak_matriks_tidak_valid() -> None:
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(np.ones((2, 2)), 0, 1, 2.0)
+
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(np.ones((16, 16)), 0, 1, 2.0)
+
+    matriks_nan = muat_matriks_perbandingan()
+    matriks_nan[0, 1] = np.nan
+    with pytest.raises(ValueError):
+        perbarui_sel_perbandingan(matriks_nan, 0, 1, 2.0)

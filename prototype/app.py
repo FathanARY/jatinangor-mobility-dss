@@ -486,7 +486,7 @@ def _tampilkan_peta(
         "Tampilan paket pada peta",
         options=pilihan_pratinjau,
         format_func=lambda pilihan: (
-            f"Otomatis · Rekomendasi Peringkat 1 ({', '.join(peta.alternatif_rekomendasi)})"
+            "Otomatis · Rekomendasi peringkat 1"
             if pilihan == "AUTO"
             else f"Pratinjau {pilihan} · {nama_per_paket[pilihan]}"
         ),

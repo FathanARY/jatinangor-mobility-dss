@@ -2,10 +2,10 @@
 
 ## 1. Ringkasan & Batasan Klaim
 
-Aplikasi ini **tidak menggunakan database (SQL/NoSQL)** maupun API eksternal. Seluruh masukan sistem tersimpan sebagai **6 berkas CSV** di folder `data/` ini (4 berkas model MCDM dari *Paper UTS* dan 2 berkas peta koridor Jatinangor), ditambah 1 berkas kunci jawaban regresi di `tests/fixtures/expected_rankings.csv`.
+Aplikasi ini **tidak menggunakan database (SQL/NoSQL)** maupun API eksternal. Seluruh masukan sistem tersimpan sebagai **7 berkas CSV** di folder `data/` ini (4 berkas model MCDM dari *Paper UTS* dan 3 berkas peta & kondisi koridor Jatinangor), ditambah 1 berkas kunci jawaban regresi di `tests/fixtures/expected_rankings.csv`.
 
 > **Penting — Sifat Data Sintetis & Konseptual:**
-> Seluruh angka kinerja di `data/performance.csv` dan matriks perbandingan berpasangan di `data/ahp_pairwise.csv` adalah **data sintetis** yang ditranskripsi dari *Paper UTS*. Koordinat pada `corridor_nodes.csv` merujuk lokasi publik landmark koridor Jatinangor (WGS-84), sedangkan pemetaan titik dan alur perpindahan pada `corridor_transfers.csv` merupakan **ilustrasi konseptual sensitivitas model**—**bukan** hasil survei lapangan atau rekomendasi kebijakan resmi.
+> Seluruh angka kinerja di `data/performance.csv` dan matriks perbandingan berpasangan di `data/ahp_pairwise.csv` adalah **data sintetis** yang ditranskripsi dari *Paper UTS*. Koordinat pada `corridor_nodes.csv` merujuk lokasi publik landmark koridor Jatinangor (WGS-84), sedangkan pemetaan alur pada `corridor_transfers.csv` serta skor kondisi 12 titik pada `corridor_node_conditions.csv` merupakan **ilustrasi konseptual sensitivitas model**—**bukan** hasil survei lapangan atau rekomendasi kebijakan resmi.
 
 ---
 
@@ -28,6 +28,7 @@ Dataset utama MCDM lahir dari rangkaian riset UTS pada direktori induk mata kuli
 | `data/ahp_pairwise.csv` | Paper UTS §IV.C (persamaan 7×7 tak bernomor) | `prototype/ahp.py` | `muat_matriks_perbandingan()`, `hitung_ahp()` |
 | `data/performance.csv` | Paper UTS Tabel IV | `prototype/data.py` | `muat_kinerja()`, `reset_kinerja()` |
 | `data/corridor_nodes.csv` | Landmark publik koridor Jl. Raya Jatinangor | `prototype/spatial.py` | `muat_simpul_koridor()` |
+| `data/corridor_node_conditions.csv` | Ilustrasi konseptual skor kondisi 12 titik `N1`–`N12` | `prototype/data.py` | `muat_kondisi_simpul()`, `validasi_kondisi_simpul()` |
 | `data/corridor_transfers.csv` | Pemetaan konseptual segmen tiap paket A1–A5 | `prototype/spatial.py` | `muat_alur_koridor()` |
 | `tests/fixtures/expected_rankings.csv` | Paper UTS Tabel V & VI (TOPSIS S0–S3, SAW S0) | `tests/test_ranking_integration.py`, `tests/test_fixture_regression.py` | Verifikasi regresi 4 desimal & peringkat |
 
@@ -105,6 +106,7 @@ Kolom: `alternative`, `C1`–`C7`.
 
 - **`corridor_nodes.csv` (12 simpul, `N1`–`N12`):** Kolom `node_id`, `short_label`, `name`, `modes`, `zone`, `latitude`, `longitude`, `corridor_role`, `description`. Mencakup simpul angkutan di sepanjang Jl. Raya Jatinangor dari kawasan IPDN (`N1`–`N3`), IKOPIN (`N4`), Halte ITB (`N5`), Toserba Griya (`N6`), Jatos (`N7`), Halte Unpad (`N8`), klaster shuttle Arnes/Lintas/Bhisa (`N9`–`N11`), hingga Gerbang Lama Unpad (`N12`), dengan moda `Bus`, `Angkot`, dan `Shuttle Bus`. Koordinat divalidasi dalam batas wilayah Jatinangor (`lat` `-6.96..-6.90`, `lon` `107.73..107.80`).
 - **`corridor_transfers.csv` (37 segmen alur perpindahan):** Kolom `alternative`, `transfer_id`, `from_node`, `to_node`, `transfer_type`, `phase`, `action_summary`. Menghubungkan simpul `from_node` → `to_node` untuk paket `A1`–`A5` agar peta interaktif di Streamlit otomatis menyorot titik dan busur perpindahan sesuai pemenang TOPSIS aktif (atau preview paket lain).
+- **`corridor_node_conditions.csv` (12 baris kondisi simpul, `N1`–`N12`):** Kolom `node_id`, `congestion_score`, `pedestrian_conflict_score`, `dropoff_disorder_score`, `feeder_gap_score`, `implementation_complexity`. Seluruh skor berada pada rentang `1–5` (boleh pecahan) dan bersifat **ilustrasi konseptual** untuk mendukung analisis urgensi per titik serta editor kondisi simpul di dashboard.
 
 ---
 
