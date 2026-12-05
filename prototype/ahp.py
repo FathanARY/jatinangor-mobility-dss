@@ -325,6 +325,58 @@ def perluas_matriks_perbandingan(
     return matriks_sekarang
 
 
+def _ambil_indeks_kriteria(penanda: int | str, ukuran: int) -> int:
+    if isinstance(penanda, bool):
+        raise ValueError(f"Baris atau kolom matriks AHP tidak valid: {penanda!r}.")
+    if isinstance(penanda, str):
+        kode = penanda.strip().upper()
+        if not kode.startswith("C") or not kode[1:].isdigit():
+            raise ValueError(f"ID kriteria tidak valid: {penanda!r}.")
+        indeks = int(kode[1:]) - 1
+    elif isinstance(penanda, (int, np.integer)):
+        indeks = int(penanda)
+    else:
+        raise ValueError(f"Baris atau kolom matriks AHP tidak valid: {penanda!r}.")
+    if not 0 <= indeks < ukuran:
+        raise ValueError(
+            f"Baris atau kolom {penanda!r} di luar matriks AHP {ukuran}x{ukuran}."
+        )
+    return indeks
+
+
+def perbarui_sel_perbandingan(
+    matriks: np.ndarray | Sequence[Sequence[float]],
+    baris: int | str,
+    kolom: int | str,
+    nilai: float,
+) -> np.ndarray:
+    matriks_baru = _validasi_matriks_perbandingan_dinamis(matriks)
+    ukuran = matriks_baru.shape[0]
+    indeks_baris = _ambil_indeks_kriteria(baris, ukuran)
+    indeks_kolom = _ambil_indeks_kriteria(kolom, ukuran)
+
+    try:
+        nilai_baru = float(nilai)
+    except (TypeError, ValueError) as penyebab:
+        raise ValueError(f"Nilai perbandingan harus berupa angka, diterima {nilai!r}.") from penyebab
+    if not np.isfinite(nilai_baru) or nilai_baru <= 0.0:
+        raise ValueError(
+            f"Nilai perbandingan harus bilangan positif hingga, diterima {nilai!r}."
+        )
+
+    if indeks_baris == indeks_kolom:
+        if nilai_baru != 1.0:
+            raise ValueError(
+                f"Sel diagonal (C{indeks_baris + 1}, C{indeks_kolom + 1}) harus bernilai 1.0, "
+                f"diterima {nilai!r}."
+            )
+        return matriks_baru
+
+    matriks_baru[indeks_baris, indeks_kolom] = nilai_baru
+    matriks_baru[indeks_kolom, indeks_baris] = 1.0 / nilai_baru
+    return matriks_baru
+
+
 def hitung_ahp_dinamis(
     matriks_perbandingan: np.ndarray | Sequence[Sequence[float]],
     id_kriteria: Sequence[str],
@@ -367,6 +419,7 @@ __all__ = [
     "RI_7",
     "RI_SAATY",
     "perluas_matriks_perbandingan",
+    "perbarui_sel_perbandingan",
     "hitung_ahp",
     "hitung_ahp_dinamis",
     "hitung_konsistensi",
