@@ -17,7 +17,7 @@ Dataset utama MCDM lahir dari rangkaian riset UTS pada direktori induk mata kuli
 2. **Tahap 2 — Ekstraksi 15 Paper Acuan (`tahap-2/`):** Ekstraksi indikator mobilitas, klasifikasi benefit/cost, serta metode pembobotan dan pemeringkatan.
 3. **Tahap 3 — Taksonomi & Formulasi Konseptual (`tahap-3/`):** Penyusunan 5 paket intervensi dan 7 kriteria untuk koridor pendidikan tinggi Jatinangor.
 4. **Paper UTS (`paper-ieee/paper-dss-jatinangor-ieee.md`):** Naskah *"Smart Mobility Decision Support System for Higher Education Urban Corridors: A PRISMA-ScR Scoping Review and Conceptual MCDM Formulation for Jatinangor"* (Section IV) mendefinisikan tabel model dan ilustrasi numerik sintetisnya.
-5. **Transkripsi & Ekstensi Spasial di Repo:** Tabel Section IV disalin ke 4 berkas CSV baku (`utf-8`, titik desimal), lalu dilengkapi 2 berkas spasial koridor (`corridor_nodes.csv` & `corridor_transfers.csv`) untuk visualisasi peta `pydeck`.
+5. **Transkripsi & Ekstensi Spasial di Repo:** Tabel Section IV disalin ke 4 berkas CSV baku (`utf-8`, titik desimal), lalu dilengkapi 3 berkas koridor (`corridor_nodes.csv`, `corridor_transfers.csv`, dan `corridor_node_conditions.csv`) untuk visualisasi peta `pydeck` dan prioritas per titik.
 
 ### Pemetaan Sumber → Berkas CSV → Kode Python
 
@@ -116,5 +116,7 @@ Kolom: `alternative`, `C1`–`C7`.
    Ukuran data kecil dan statis; CSV transparan untuk diaudit terhadap angka paper (`tools/audit_paper_vs_repo.py`) dan sesuai ruang lingkup prototipe lokal di `AGENTS.md`.
 2. **Kenapa angka `0.333` di `ahp_pairwise.csv` tidak diganti `1/3`?**
    Di paper aslinya ditulis `0.333`. Mengubahnya ke `1/3` menggeser digit desimal kelima pada bobot/CR dan mematahkan kecocokan dengan tabel paper.
-3. **Bagaimana jika ingin mengganti dataset dengan hasil survei nyata?**
+3. **Apakah edit di dashboard atau profil simulasi mengubah berkas di `data/`?**
+   Tidak. Edit matriks, kriteria tambahan `C8+`, edit pairwise, dan kondisi 12 titik hanya hidup di sesi browser. *Simpan Profil Lokal* menulis JSON ke `local_profiles/profil_lokal.json` (di-ignore git), dan *Unduh .json* menyimpan ke folder unduhan browser. Tombol **Reset** selalu memuat ulang nilai dari CSV di folder ini. Tes `alur_ekstensi_lengkap` di `tests/test_app.py` memeriksa hash SHA-256 semua `data/*.csv` sebelum dan sesudah alur edit → simpan → reset → impor.
+4. **Bagaimana jika ingin mengganti dataset dengan hasil survei nyata?**
    Lihat dampak teknis, langkah modifikasi fixture/tes, dan opsi bertahap di `docs/panduan-data-nyata.md` serta `docs/model-reference.md`.

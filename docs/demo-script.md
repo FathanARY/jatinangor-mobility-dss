@@ -2,12 +2,12 @@
 
 Dokumen ini dipakai dua kali: sebagai **checklist uji manual** di browser (O5-6) dan sebagai **urutan demo ±4 menit** (O5-7). Angka acuan diambil dari `tests/fixtures/expected_rankings.csv` dan [model-reference.md](model-reference.md). Jangan menulis angka lain di sini tanpa sumber.
 
-> Status: draf. Langkah 3–5 baru bermakna setelah `prototype/scenarios.py` (Role 2) dan `prototype/ranking.py` (Role 3) masuk ke `main`. Selama banner **"Mode Pratinjau (Stub)"** masih muncul, skor di layar adalah salinan fixture dan **tidak** berubah saat sel diedit. Itu bukan bukti mesin benar.
+> Semua modul Role 1–4 sudah ada di `main`. Kalau banner **"Mode Pratinjau (Stub)"** muncul di layar, berarti `prototype/ranking.py` gagal diimpor di laptop itu. Hentikan uji dan cek instalasi, karena skor stub tidak berubah saat sel diedit.
 
 ## 0. Persiapan (laptop demo / laptop kedua)
 
 1. Ikuti bagian *Setup and run locally* di [README.md](../README.md) dari nol: buat `.venv`, install `prototype/requirements.txt`, install `pytest`.
-2. `python -m pytest -v` harus hijau. Catat jumlah `passed` / `skipped`. Tes regresi di `tests/test_fixture_regression.py` di-skip selama modul Role 2/3 belum ada; setelah keduanya masuk, **tidak boleh ada skip** di file itu.
+2. `python -m pytest -v -rs` harus hijau dengan **0 skipped, 0 failed**. Catat jumlah `passed`; pada 2026-12-05 hasilnya 205 passed di Windows.
 3. `python -m streamlit run prototype/app.py`, buka `http://localhost:8501`.
 4. Catat OS, versi Python, dan hasil langkah 2 untuk laporan uji laptop kedua.
 
@@ -41,7 +41,26 @@ Lakukan satu per satu dari kondisi bersih (klik reset di antara kasus). Untuk se
 
 Aturan ini sudah dites otomatis di `tests/test_data.py`. Uji manual di sini memastikan pesannya benar-benar sampai ke UI.
 
-## 3. Urutan demo ±4 menit
+## 3. Fitur ekstensi
+
+Alur utama fitur ekstensi sudah dites otomatis di `tests/test_app.py` (lihat [skenario-uji-e2e.md](skenario-uji-e2e.md)). Uji manual di sini fokus pada hal yang **tidak bisa** dicek AppTest: expander *Kondisi 12 Titik*, berkas unduhan sungguhan, dan tampilan peta. Mulai dari kondisi bersih (klik **Reset ke data paper & S0**).
+
+| # | Aksi | Hasil yang diharapkan |
+| --- | --- | --- |
+| 1 | Buka *Edit Pairwise AHP C1–C7*, pilih **C1 terhadap C4**, ubah rasio ke `2` | Teks resiprokal C4 terhadap C1 menjadi `0.500000`. CR dasar berubah dari `0.0059`, total bobot tetap `1.0000`, status data *Simulasi hasil edit*. |
+| 2 | Ubah rasio yang sama ke `9` | Muncul peringatan CR aproksimasi ≥ 0.10, tetapi tabel peringkat dan peta tetap tampil. |
+| 3 | Klik **Pulihkan pairwise** | CR kembali `0.0059`, A5 TOPSIS `0.8665`. |
+| 4 | Pilih **Mode Per Titik** di peta | Tabel *Prioritas Urgensi & Rekomendasi Paket Per Titik (#1–#12)* berisi N1–N12; titik berwarna merah/jingga/abu-abu sesuai legenda. |
+| 5 | Buka *Kondisi 12 Titik*, ubah kelima skor **N5** menjadi `1` | Peringkat urgensi N5 turun ke bawah tabel; warna N5 di peta berubah. |
+| 6 | Di editor yang sama, isi skor kemacetan N5 = `7` | Error menyebut `N5, congestion_score harus di antara 1 dan 5`. Peta Mode Per Titik dan tabel #1–#12 **tersembunyi**. Kembalikan ke `1`. *(Tidak bisa dites otomatis.)* |
+| 7 | Buka *Profil simulasi*, klik **Unduh .json** | Berkas `profil-dss-jatinangor.json` terunduh dan bisa dibuka sebagai teks JSON. |
+| 8 | Klik **Reset ke data paper & S0**, lalu **Unggah .json** berkas dari langkah 7 | Pesan *berhasil diimpor*; perubahan N5 kembali dan tabel #1–#12 sama dengan sebelum reset. |
+| 9 | Unggah berkas yang bukan JSON (mis. ganti nama `.txt` jadi `.json`) | Pesan *Profil .json tidak valid*, state dashboard tidak berubah. |
+| 10 | Klik **Simpan Profil Lokal**, lalu **Reset**, lalu **Muat Profil Lokal** | Pesan sukses menyebut `local_profiles/profil_lokal.json`; state sebelum reset kembali. `git status` tidak menunjukkan berkas baru (folder di-ignore). |
+
+Angka CR dan urgensi pada langkah 1, 2, dan 5 **tidak punya acuan paper**. Cek arah perubahannya saja, jangan dipresentasikan sebagai hasil paper.
+
+## 4. Urutan demo ±4 menit
 
 1. **(30 dtk) Konteks.** Lima paket intervensi A1–A5, tujuh kriteria C1–C7. Data kinerja **sintetis** dari Tabel IV *Paper UTS*; hasil adalah ilustrasi sensitivitas model, bukan rekomendasi kebijakan.
 2. **(45 dtk) Bobot AHP.** Tunjukkan bobot S0 dan CR `0.0059`. Sebut bahwa CR adalah **estimasi aproksimasi** (λmax dari rata-rata `(A·w)/w`).
@@ -50,10 +69,12 @@ Aturan ini sudah dites otomatis di `tests/test_data.py`. Uji manual di sini mema
 5. **(45 dtk) Edit langsung.** A5/C6 `5 → 1`: kalau beban biaya A5 rendah, A5 kembali unggul dengan skor `1.0000`. Lalu tunjukkan satu input tidak valid dan hasil yang tersembunyi.
 6. **(30 dtk) Reset & penutup.** Reset ke data paper dan S0. Tes otomatis memastikan 25 skor paper tereproduksi; itu membuktikan implementasi sesuai rumus, **bukan** validitas ilmiah model.
 
-## 4. Laporan uji
+Kalau waktu tersisa, tambahkan demo singkat fitur ekstensi: Mode Per Titik lalu simpan dan muat profil (§3 langkah 4, 5, dan 10). Tetap tegaskan bahwa skor kondisi 12 titik adalah ilustrasi konseptual, bukan survei lapangan.
+
+## 5. Laporan uji
 
 Isi setelah uji selesai.
 
-| Tanggal | Laptop / OS | Python | `pytest` | Alur §1 | Kasus §2 | Catatan |
-| --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+| Tanggal | Laptop / OS | Python | `pytest` | Alur §1 | Kasus §2 | Ekstensi §3 | Catatan |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | |

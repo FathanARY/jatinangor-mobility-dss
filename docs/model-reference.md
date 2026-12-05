@@ -39,7 +39,7 @@ Keep the CSV files in UTF-8. Numeric cells use a decimal point. Preserve the ord
 | 2 · AHP and scenarios | Return seven baseline weights and the approximate CR from the pairwise matrix. Provide active weights for a scenario ID. |
 | 3 · TOPSIS and SAW | Accept the performance matrix, active weights, and criterion directions. Return scores and ranks keyed by alternative. |
 | 4 · Dashboard and integration | Build the Streamlit editor, preset selector, weight and ranking tables, comparison chart, and reset. Compare S0 and the active scenario using the currently displayed matrix. Hide results while input is invalid. |
-| 5 · QA and demo | Turn the paper fixtures into automated checks and verify S0 → S1 → edit → reset in the app. Document setup and test the demo on a second laptop. |
+| 5 · QA and demo | Turn the paper fixtures into automated checks and verify S0 → S1 → edit → reset in the app. Cover the extension features (pairwise edit, `C8+`, point conditions, JSON profiles) with end-to-end `AppTest` flows in `tests/test_app.py`. Document setup and test the demo on a second laptop. |
 
 The baseline CR is `0.00586460` to eight decimals. Baseline weights in C1–C7 order display as `0.1837, 0.1045, 0.1837, 0.3031, 0.1045, 0.0602, 0.0602`. The fixture holds all 20 published TOPSIS scores and five published SAW scores, with ranks. In S1, editing A5/C6 from `5` to `1` should move A5 to first at TOPSIS `1.0000`. Reset should restore the paper's matrix and S0.
 
@@ -72,6 +72,8 @@ Pure Python with NumPy and stdlib only; it never imports Streamlit and holds no 
 | `simpan_profil_lokal(data_profil, jalur_berkas)` | writes validated JSON to disk and returns `Path` |
 | `muat_profil_lokal(jalur_berkas)` | `(profil_siap, [])` or `(None, errors)` |
 
+The dashboard saves local profiles to `local_profiles/profil_lokal.json` (git-ignored). Loading or uploading a profile restores the matrix, scenario, custom criteria, pairwise edits, and point conditions; **Reset** still restores the paper data, `S0`, and the default point conditions, and never writes to `data/*.csv`. `tests/test_app.py` checks the save → reset → import round trip and the SHA-256 of every `data/*.csv`.
+
 Two behaviours the dashboard depends on:
 
 - **Row order is enforced, not assumed.** `muat_kinerja` and `muat_alternatif` reject a CSV whose identifiers are not exactly `A1`–`A5` in that order, because `prototype/ranking.py` addresses matrix columns positionally. The error names the first divergent row and the expected ID; duplicate IDs are rejected separately.
@@ -95,6 +97,7 @@ Pure Python with NumPy only; it never imports Streamlit and holds no mutable glo
 | `muat_matriks_perbandingan()` | Original `7 × 7` matrix from the paper CSV |
 | `hitung_ahp()` | `HasilAHP` with `.bobot` and `.cr`, also unpackable as `(bobot, cr)` |
 | `hitung_ahp_dinamis(matriks_perbandingan, id_kriteria)` | `HasilAHP` for an extended pairwise matrix |
+| `perbarui_sel_perbandingan(matriks, baris, kolom, nilai)` | New `np.ndarray` copy with cell `[baris, kolom] = nilai` and its reciprocal `[kolom, baris] = 1 / nilai`; the input is not modified. Raises `ValueError` for a non-numeric, non-finite, or non-positive value, or a diagonal value other than `1.0` |
 | `ID_SKENARIO` | `("S0", "S1", "S2", "S3")` |
 | `LABEL_SKENARIO` | `dict[str, str]`, ID → display label (`"S1"` → `"S1 · Biaya"`) |
 | `bobot_aktif(id_skenario, bobot_dasar)` | `np.ndarray` of `float`, shape `(7,)`, sum `1.0`, C1–C7 order |

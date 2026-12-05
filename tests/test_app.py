@@ -351,6 +351,266 @@ def alur_kriteria_tambahan_dan_peta() -> None:
     assert np.array_equal(matriks_uji, matriks_paper)
 
 
+def _arahkan_profil_lokal_ke(folder: Path) -> Path:
+    import prototype.dashboard as modul_dasbor
+
+    jalur_profil = folder / "profil_uji.json"
+    modul_dasbor.JALUR_PROFIL_LOKAL_BAWAAN = jalur_profil
+    return jalur_profil
+
+
+def _sidik_csv_data() -> dict[str, str]:
+    import hashlib
+
+    sidik = {}
+    for berkas in sorted((AKAR_REPO / "data").glob("*.csv")):
+        sidik[berkas.name] = hashlib.sha256(berkas.read_bytes()).hexdigest()
+    return sidik
+
+
+def _daftar_metrik(dasbor) -> list[tuple[str, str]]:
+    return [(metrik.label, metrik.value) for metrik in dasbor.metric]
+
+
+def _nilai_metrik(dasbor, label: str) -> str:
+    for label_metrik, nilai in _daftar_metrik(dasbor):
+        if label_metrik == label:
+            return nilai
+    raise AssertionError(f"Metrik '{label}' tidak ditemukan: {_daftar_metrik(dasbor)}")
+
+
+def _ubah_pairwise(dasbor, baris: int, kolom: int, nilai: float) -> None:
+    dasbor.selectbox(key="base_pairwise_pair").set_value((baris, kolom)).run()
+    versi = dasbor.session_state["pairwise_editor_version"]
+    dasbor.number_input(key=f"base_pairwise_value_{versi}_{baris}_{kolom}").set_value(nilai).run()
+
+
+def _tambah_kriteria_c8(dasbor) -> None:
+    dasbor.text_input(key="new_criterion_name").set_value("Kapasitas parkir komunal")
+    dasbor.text_input(key="new_criterion_unit").set_value("skor 1–5")
+    dasbor.radio(key="new_criterion_direction").set_value("benefit")
+    dasbor.radio(key="new_criterion_rule_kind").set_value("range_1_5")
+    daftar_nilai = [1.0, 1.0, 1.0, 5.0, 1.0]
+    for indeks, nilai in enumerate(daftar_nilai):
+        dasbor.number_input(key=f"new_criterion_val_C8_{indeks}").set_value(nilai)
+    for kode in ID_KRITERIA:
+        dasbor.select_slider(key=f"new_criterion_pair_C8_{kode}").set_value("9 · Mutlak lebih penting")
+    dasbor.button[1].click().run()
+
+
+def _ubah_kondisi_simpul(dasbor, kode_simpul: str, nilai_baru: float) -> None:
+    from copy import deepcopy
+
+    kondisi = deepcopy(dict(dasbor.session_state["node_conditions"]))
+    for kolom in kondisi[kode_simpul]:
+        kondisi[kode_simpul][kolom] = nilai_baru
+    dasbor.session_state["node_conditions"] = kondisi
+    dasbor.run()
+
+
+def _tabel_prioritas_titik(dasbor):
+    for tabel in dasbor.dataframe:
+        if "Skor Urgensi" in tabel.value.columns:
+            return tabel.value.reset_index(drop=True)
+    raise AssertionError("Tabel prioritas per titik tidak tampil.")
+
+
+def _baris_titik(tabel, kode_simpul: str) -> dict[str, str]:
+    baris = tabel[tabel["Titik"] == kode_simpul]
+    assert len(baris) == 1
+    return baris.iloc[0].to_dict()
+
+
+def _nomor_prioritas(teks_prioritas: str) -> int:
+    return int(str(teks_prioritas).lstrip("#"))
+
+
+def _unggah_profil(dasbor, nama_berkas: str, isi: bytes) -> None:
+    dasbor.get("file_uploader")[0].upload(nama_berkas, isi, "application/json").run()
+
+
+def _pastikan_kondisi_paper(dasbor) -> None:
+    from prototype.data import reset_kondisi_simpul
+
+    assert not dasbor.exception
+    assert dasbor.session_state["scenario_id"] == "S0"
+    assert dasbor.session_state["base_pairwise"] is None
+    assert dasbor.data_editor[0].value.shape == (5, 9)
+    assert "C8" not in list(dasbor.data_editor[0].value.columns)
+    assert _nilai_metrik(dasbor, "CR dasar AHP") == "0.0059 (aproksimasi)"
+    assert any("A5" in pesan.value and "0.8665" in pesan.value for pesan in dasbor.info)
+    assert dict(dasbor.session_state["node_conditions"]) == reset_kondisi_simpul()
+    matriks_uji = dasbor.data_editor[0].value[list(ID_KRITERIA)].to_numpy(dtype=float)
+    assert np.array_equal(matriks_uji, muat_kinerja())
+
+
+def alur_ekstensi_lengkap() -> None:
+    from tempfile import TemporaryDirectory
+
+    from prototype import ahp
+    from prototype.profiles import validasi_data_profil
+
+    sidik_awal = _sidik_csv_data()
+    with TemporaryDirectory() as folder_sementara:
+        jalur_profil = _arahkan_profil_lokal_ke(Path(folder_sementara))
+        dasbor = _buka_dasbor()
+        _pastikan_kondisi_paper(dasbor)
+
+        _ubah_pairwise(dasbor, 0, 3, 0.0)
+        assert not dasbor.exception
+        assert any("positif" in kesalahan.value for kesalahan in dasbor.error)
+        assert dasbor.session_state["base_pairwise"] is None
+
+        _ubah_pairwise(dasbor, 0, 3, 2.0)
+        assert not dasbor.exception
+        perbandingan = dasbor.session_state["base_pairwise"]
+        assert perbandingan[0, 3] == 2.0
+        assert perbandingan[3, 0] == 0.5
+        hasil_ahp = ahp.hitung_ahp(perbandingan)
+        assert _nilai_metrik(dasbor, "CR dasar AHP") == f"{hasil_ahp.cr:.4f} (aproksimasi)"
+        assert _nilai_metrik(dasbor, "CR dasar AHP") != "0.0059 (aproksimasi)"
+        assert _nilai_metrik(dasbor, "Total bobot aktif") == "1.0000"
+
+        _tambah_kriteria_c8(dasbor)
+        assert not dasbor.exception
+        assert len(dasbor.error) == 0
+        assert dasbor.data_editor[0].value.shape == (5, 10)
+        assert dasbor.session_state["base_pairwise"][0, 3] == 2.0
+        assert any(metrik.label == "CR AHP (8 kriteria)" for metrik in dasbor.metric)
+
+        dasbor.selectbox(key="scenario_id").set_value("S1").run()
+        assert not dasbor.exception
+        assert _nilai_metrik(dasbor, "Skenario aktif") == "S1 · Biaya"
+        assert _nilai_metrik(dasbor, "Total bobot aktif") == "1.0000"
+
+        dasbor.radio(key="map_view_mode").set_value("Per Titik").run()
+        assert not dasbor.exception
+        tabel_awal = _tabel_prioritas_titik(dasbor)
+        assert sorted(tabel_awal["Titik"]) == sorted(f"N{nomor}" for nomor in range(1, 13))
+        n5_awal = _baris_titik(tabel_awal, "N5")
+
+        _ubah_kondisi_simpul(dasbor, "N5", 1.0)
+        assert not dasbor.exception
+        assert len(dasbor.error) == 0
+        n5_baru = _baris_titik(_tabel_prioritas_titik(dasbor), "N5")
+        assert _nomor_prioritas(n5_baru["Prioritas"]) > _nomor_prioritas(n5_awal["Prioritas"])
+        assert float(n5_baru["Skor Urgensi"]) < float(n5_awal["Skor Urgensi"])
+
+        tabel_sebelum_reset = _tabel_prioritas_titik(dasbor)
+        info_sebelum_reset = [pesan.value for pesan in dasbor.info]
+        dasbor.button(key="save_local_profile_button").click().run()
+        assert not dasbor.exception
+        assert any("Profil lokal tersimpan" in pesan.value for pesan in dasbor.success)
+        isi_profil = jalur_profil.read_bytes()
+        data_profil = json.loads(isi_profil.decode("utf-8"))
+        assert validasi_data_profil(data_profil) == []
+        assert data_profil["scenario_id"] == "S1"
+        assert len(data_profil["matrix"]) == 5
+        assert all(len(baris) == 8 for baris in data_profil["matrix"])
+        assert len(data_profil["custom_criteria"]) == 1
+        assert data_profil["base_pairwise"][0][3] == 2.0
+        assert set(data_profil["node_conditions"]["N5"].values()) == {1.0}
+
+        dasbor.button(key="reset_button").click().run()
+        _pastikan_kondisi_paper(dasbor)
+
+        _unggah_profil(dasbor, "profil-uji.json", isi_profil)
+        assert not dasbor.exception
+        assert any("berhasil diimpor" in pesan.value for pesan in dasbor.success)
+        assert dasbor.session_state["scenario_id"] == "S1"
+        assert dasbor.data_editor[0].value.shape == (5, 10)
+        assert dasbor.session_state["base_pairwise"][0, 3] == 2.0
+        assert set(dasbor.session_state["node_conditions"]["N5"].values()) == {1.0}
+
+        dasbor.radio(key="map_view_mode").set_value("Per Titik").run()
+        assert not dasbor.exception
+        assert _tabel_prioritas_titik(dasbor).equals(tabel_sebelum_reset)
+        assert [pesan.value for pesan in dasbor.info] == info_sebelum_reset
+
+        dasbor.button(key="reset_button").click().run()
+        _pastikan_kondisi_paper(dasbor)
+    assert _sidik_csv_data() == sidik_awal
+
+
+def alur_impor_profil_rusak() -> None:
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as folder_sementara:
+        jalur_profil = _arahkan_profil_lokal_ke(Path(folder_sementara))
+        dasbor = _buka_dasbor()
+        dasbor.button(key="save_local_profile_button").click().run()
+        assert not dasbor.exception
+        profil_sah = json.loads(jalur_profil.read_text(encoding="utf-8"))
+
+        profil_tanpa_matriks = dict(profil_sah)
+        profil_tanpa_matriks.pop("matrix")
+        profil_skenario_salah = dict(profil_sah)
+        profil_skenario_salah["scenario_id"] = "S9"
+        daftar_kasus = [
+            ("rusak.json", b"{bukan json"),
+            ("tanpa-matriks.json", json.dumps(profil_tanpa_matriks).encode("utf-8")),
+            ("skenario-salah.json", json.dumps(profil_skenario_salah).encode("utf-8")),
+        ]
+        for nama_berkas, isi in daftar_kasus:
+            _unggah_profil(dasbor, nama_berkas, isi)
+            assert not dasbor.exception, f"Exception untuk {nama_berkas}: {dasbor.exception}"
+            assert any("Profil .json tidak valid" in kesalahan.value for kesalahan in dasbor.error), nama_berkas
+            _pastikan_kondisi_paper(dasbor)
+
+
+def alur_simpan_dan_muat_profil_lokal() -> None:
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as folder_sementara:
+        jalur_profil = _arahkan_profil_lokal_ke(Path(folder_sementara))
+        dasbor = _buka_dasbor()
+        assert dasbor.button(key="load_local_profile_button").disabled
+
+        dasbor.selectbox(key="scenario_id").set_value("S1").run()
+        _ubah_sel(dasbor, {4: {"C6": 1.0}})
+        assert not dasbor.exception
+        assert any("A5" in pesan.value and "1.0000" in pesan.value for pesan in dasbor.info)
+
+        dasbor.button(key="save_local_profile_button").click().run()
+        assert not dasbor.exception
+        assert jalur_profil.exists()
+        assert any(str(jalur_profil.resolve()) in pesan.value for pesan in dasbor.success)
+        assert not dasbor.button(key="load_local_profile_button").disabled
+
+        dasbor.button(key="reset_button").click().run()
+        _pastikan_kondisi_paper(dasbor)
+
+        dasbor.button(key="load_local_profile_button").click().run()
+        assert not dasbor.exception
+        assert any("Profil lokal berhasil dimuat" in pesan.value for pesan in dasbor.success)
+        assert dasbor.session_state["scenario_id"] == "S1"
+        assert dasbor.data_editor[0].value.loc[4, "C6"] == 1.0
+        assert any("A5" in pesan.value and "1.0000" in pesan.value for pesan in dasbor.info)
+
+
+def alur_pulihkan_pairwise_dan_peringatan_cr() -> None:
+    from prototype import ahp
+
+    dasbor = _buka_dasbor()
+    assert dasbor.button(key="reset_pairwise_button").disabled
+
+    _ubah_pairwise(dasbor, 0, 3, 9.0)
+    assert not dasbor.exception
+    hasil_ahp = ahp.hitung_ahp(dasbor.session_state["base_pairwise"])
+    assert hasil_ahp.cr >= 0.10
+    assert _nilai_metrik(dasbor, "CR dasar AHP") == f"{hasil_ahp.cr:.4f} (aproksimasi)"
+    assert any("CR aproksimasi" in peringatan.value for peringatan in dasbor.warning)
+    assert len(dasbor.get("vega_lite_chart")) == 1
+    assert not dasbor.button(key="reset_pairwise_button").disabled
+
+    dasbor.button(key="reset_pairwise_button").click().run()
+    assert not dasbor.exception
+    assert dasbor.session_state["base_pairwise"] is None
+    assert _nilai_metrik(dasbor, "CR dasar AHP") == "0.0059 (aproksimasi)"
+    assert not any("CR aproksimasi" in peringatan.value for peringatan in dasbor.warning)
+    assert any("A5" in pesan.value and "0.8665" in pesan.value for pesan in dasbor.info)
+
+
 @pytest.mark.parametrize(
     "alur",
     [
@@ -358,6 +618,10 @@ def alur_kriteria_tambahan_dan_peta() -> None:
         alur_integrasi_dengan_peringkat_seri,
         alur_integrasi_lengkap,
         alur_kriteria_tambahan_dan_peta,
+        alur_ekstensi_lengkap,
+        alur_impor_profil_rusak,
+        alur_simpan_dan_muat_profil_lokal,
+        alur_pulihkan_pairwise_dan_peringatan_cr,
     ],
 )
 def test_alur_dasbor(alur: Callable[[], None]) -> None:

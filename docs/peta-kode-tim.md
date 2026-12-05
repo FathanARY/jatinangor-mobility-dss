@@ -23,7 +23,7 @@ flowchart LR
     Dash --> App["app.py<br/>UI Streamlit + peta PyDeck"]
 ```
 
-Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. Enam modul lain di `prototype/` adalah Python + NumPy murni sehingga bisa dites tanpa membuka browser.
+Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. Tujuh modul lain di `prototype/` (`data`, `profiles`, `ahp`, `scenarios`, `ranking`, `spatial`, `dashboard`) adalah Python + NumPy murni sehingga bisa dites tanpa membuka browser.
 
 ---
 
@@ -38,7 +38,7 @@ Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. E
 | `ranking.py` | Role 3 | `skor_topsis()`, `skor_saw()`, `urutkan_skor()` | `(matriks, bobot, penanda_manfaat)` → skor `(5,)` dan dict peringkat `{"A1": {"score": ..., "rank": ...}, ...}`. |
 | `spatial.py` | Role 3 & Role 4 | Role 3: `buat_rekomendasi_per_simpul()`; Role 4: `muat_simpul_koridor()`, `muat_alur_koridor()`, `buat_rekomendasi_spasial()`, `buat_detail_simpul()` | Kondisi N1–N12 + bobot AHP + skor TOPSIS → urgensi, peringkat, paket, alasan, dan warna per titik; fungsi Role 4 menyiapkan koordinat dan alur untuk peta koridor. |
 | `dashboard.py` | Role 4 | `susun_baris_editor()`, `ambil_matriks_dari_baris()`, `susun_ringkasan_dasbor()`, `susun_kriteria_aktif()`, `format_*()` | Matriks editor, skenario, & kriteria kustom → `RingkasanDasbor` lengkap + baris tabel/grafik 4 desimal + label paket sehari-hari. |
-| `app.py` | Role 4 | `tampilkan_dasbor()` | Interaksi browser → editor 5×$n$, panel kriteria kustom `C8–C15`, pilih S0–S3, tabel TOPSIS/SAW, grafik, peta PyDeck, dan tombol reset. |
+| `app.py` | Role 4 | `tampilkan_dasbor()` | Interaksi browser → editor 5×$n$, panel kriteria kustom `C8–C15`, edit pairwise C1–C7, editor kondisi 12 titik, panel profil simulasi (simpan/muat lokal, unduh/unggah `.json`), pilih S0–S3, tabel TOPSIS/SAW, grafik, peta PyDeck (Mode Koridor / Mode Per Titik), dan tombol reset. |
 
 ---
 
@@ -51,7 +51,35 @@ Aturan arsitektur: **hanya `app.py` yang mengimpor `streamlit` dan `pydeck`**. E
 
 ---
 
-## 4. Perintah Cepat Menjalankan Lokal
+## 4. Peta Tes (`tests/`)
+
+| File | Menguji |
+|---|---|
+| `test_data.py` | Loader CSV, mask arah kriteria, validasi per sel kinerja, dan kondisi 12 titik. |
+| `test_profiles.py` | Skema profil JSON v1: buat, validasi, serialisasi, urai, simpan/muat lokal. |
+| `test_ahp.py`, `test_dynamic_criteria.py` | Bobot & CR dasar, AHP $n \times n$ untuk `C8+`, dan `perbarui_sel_perbandingan()` (resiprokal otomatis). |
+| `test_scenarios.py` | Preset S0–S3 dan penskalaan sisa bobot. |
+| `test_ranking.py`, `test_ranking_integration.py` | Rumus TOPSIS/SAW, peringkat seri, dan kecocokan dengan fixture paper. |
+| `test_fixture_regression.py` | Integritas fixture, 25 skor paper, dan target penerimaan `AGENTS.md` §7. |
+| `test_spatial.py` | Peta koridor dan rekomendasi per titik (urgensi, paket, alasan, warna). |
+| `test_dashboard.py` | Adapter `dashboard.py`: baris editor, ringkasan, format tampilan, dan ekspor/impor profil. |
+| `test_app.py` | Alur end-to-end lewat Streamlit `AppTest`, termasuk fitur ekstensi. Rincian skenario dan batasannya ada di [skenario-uji-e2e.md](skenario-uji-e2e.md). |
+
+---
+
+## 5. Perintah Cepat Menjalankan Lokal
+
+Windows (PowerShell), dari root repo:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r prototype/requirements.txt pytest
+.\.venv\Scripts\python.exe -m pytest -v -rs
+.\.venv\Scripts\python.exe tools/audit_paper_vs_repo.py --paper <path naskah paper>
+.\.venv\Scripts\python.exe -m streamlit run prototype/app.py
+```
+
+macOS / Linux:
 
 ```sh
 # 1. Buat & isi environment (sekali saja)
