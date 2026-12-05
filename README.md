@@ -42,7 +42,7 @@ Open `http://localhost:8501` if your browser does not open automatically. The da
 - per-cell validation with hidden rankings, charts, and map whenever any input cell is invalid;
 - `S0–S3` scenario presets (automatically scaling custom criteria proportionally alongside non-fixed baseline criteria);
 - live TOPSIS and SAW ranking tables with tie handling and S0 vs active comparison chart computed on the displayed matrix;
-- an interactive **Jatinangor Corridor Transfer Recommendation Map** plotting 12 actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Bus Trans Metro Pasundan, Angkot, and Shuttle Bus — Arnes, Lintas, Bhisa) with mode filtering and highlighted transfer arcs for the winning TOPSIS package (updating live across scenarios, cell edits, and custom criteria), plus clickable node inspection and one-click reset to the paper matrix and `S0`.
+- an interactive **Jatinangor Corridor Transfer Recommendation Map** plotting 12 actual arterial transit stop coordinates along Jl. Raya Jatinangor (`N1–N12`: Bus Trans Metro Pasundan, Angkot, and Shuttle Bus — Arnes, Lintas, Bhisa) with mode filtering and highlighted priority nodes for the winning TOPSIS package (updating live across scenarios, cell edits, and custom criteria), plus clickable node inspection and one-click reset to the paper matrix and `S0`.
 
 Run the automated test suite:
 

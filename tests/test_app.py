@@ -1,5 +1,6 @@
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -206,6 +207,10 @@ def alur_integrasi_lengkap() -> None:
     assert any(label_a5 in pesan.value and "0.9639" in pesan.value for pesan in dasbor.info)
     assert len(dasbor.get("vega_lite_chart")) == 1
     assert len(dasbor.get("deck_gl_json_chart")) == 1
+    spesifikasi_peta = json.loads(dasbor.get("deck_gl_json_chart")[0].proto.json)
+    jenis_lapisan_peta = [lapisan["@@type"] for lapisan in spesifikasi_peta["layers"]]
+    assert jenis_lapisan_peta == ["ScatterplotLayer", "TextLayer"]
+    assert all(metrik.label != "Alur perpindahan aktif" for metrik in dasbor.metric)
     assert len(dasbor.dataframe) == 9
 
     opsi_peta_awal = dasbor.radio(key="map_preview_mode").options

@@ -432,29 +432,15 @@ def _ambil_simpul_terpilih(peristiwa: Any) -> str | None:
     objek = getattr(pilihan, "objects", None)
     if not isinstance(objek, dict):
         return None
-    for lapisan, kunci in (("corridor_nodes", "node_id"), ("corridor_transfers", "from_node")):
-        terpilih = objek.get(lapisan)
-        if isinstance(terpilih, list) and terpilih:
-            pilihan_pertama = terpilih[0]
-            if isinstance(pilihan_pertama, dict) and pilihan_pertama.get(kunci):
-                return str(pilihan_pertama[kunci])
+    terpilih = objek.get("corridor_nodes")
+    if isinstance(terpilih, list) and terpilih:
+        pilihan_pertama = terpilih[0]
+        if isinstance(pilihan_pertama, dict) and pilihan_pertama.get("node_id"):
+            return str(pilihan_pertama["node_id"])
     return None
 
 
 def _buat_peta_pydeck(peta: RekomendasiSpasial) -> pdk.Deck:
-    lapisan_alur = pdk.Layer(
-        "ArcLayer",
-        id="corridor_transfers",
-        data=peta.data_alur,
-        get_source_position="source_position",
-        get_target_position="target_position",
-        get_source_color="source_color",
-        get_target_color="target_color",
-        get_width=5,
-        get_height=0.22,
-        pickable=True,
-        auto_highlight=True,
-    )
     lapisan_simpul = pdk.Layer(
         "ScatterplotLayer",
         id="corridor_nodes",
@@ -509,7 +495,7 @@ def _buat_peta_pydeck(peta: RekomendasiSpasial) -> pdk.Deck:
         },
     }
     return pdk.Deck(
-        layers=[lapisan_alur, lapisan_simpul, lapisan_label],
+        layers=[lapisan_simpul, lapisan_label],
         initial_view_state=tampilan_awal,
         map_provider="carto",
         map_style=pdk.map_styles.ROAD,
@@ -689,7 +675,7 @@ def _tampilkan_peta(
         key="map_view_mode",
         horizontal=True,
         help=(
-            "Mode Koridor menampilkan paket pemenang koridor beserta alur perpindahan. "
+            "Mode Koridor menampilkan titik prioritas paket pemenang koridor. "
             "Mode Per Titik menampilkan prioritas urgensi #1–#12 dan rekomendasi paket tiap titik."
         ),
     )
@@ -722,14 +708,10 @@ def _tampilkan_peta(
         else:
             st.info(peta.judul)
 
-        kolom_simpul, kolom_alur, kolom_paket = st.columns(3)
+        kolom_simpul, kolom_paket = st.columns(2)
         kolom_simpul.metric(
             "Titik rekomendasi aktif",
             f"{len(peta.id_simpul_aktif)} / {peta.jumlah_simpul_tampil} simpul",
-        )
-        kolom_alur.metric(
-            "Alur perpindahan aktif",
-            f"{len(peta.data_alur)} segmen",
         )
         kolom_paket.metric(
             "Paket ditampilkan",
@@ -747,12 +729,12 @@ def _tampilkan_peta(
         _sinkronkan_klik_peta(peristiwa_peta)
 
         st.caption(
-            "Legenda: lingkaran berwarna & busur berarah = titik dan alur perpindahan paket "
-            "yang ditampilkan; lingkaran abu-abu = titik konteks koridor non-prioritas. "
+            "Legenda: lingkaran berwarna = titik rekomendasi paket yang ditampilkan; "
+            "lingkaran abu-abu = titik konteks koridor non-prioritas. "
             "Arahkan kursor atau klik titik di peta untuk melihat detail simpul."
         )
 
-        st.markdown("**Daftar Titik Prioritas & Alur Perpindahan Aktif**")
+        st.markdown("**Daftar Titik Prioritas Koridor**")
         st.dataframe(
             peta.baris_prioritas,
             hide_index=True,
