@@ -6,14 +6,25 @@ import sys
 
 import pytest
 
+from prototype.ahp import hitung_ahp
 from prototype.dashboard import muat_data_acuan, susun_ringkasan_dasbor
-from prototype.data import ID_ALTERNATIF
+from prototype.data import (
+    ID_ALTERNATIF,
+    ID_SIMPUL,
+    muat_alternatif,
+    muat_kondisi_simpul,
+    muat_kinerja,
+    muat_kriteria,
+    muat_penanda_manfaat,
+)
+from prototype.ranking import skor_topsis
 from prototype.spatial import (
     BATAS_BUJUR_JATINANGOR,
     BATAS_LINTANG_JATINANGOR,
     CSV_ALUR_KORIDOR,
     CSV_SIMPUL_KORIDOR,
     buat_detail_simpul,
+    buat_rekomendasi_per_simpul,
     buat_rekomendasi_spasial,
     muat_alur_koridor,
     muat_simpul_koridor,
@@ -268,3 +279,211 @@ def test_rekomendasi_spasial_disembunyikan_saat_input_tidak_valid() -> None:
     )
     assert hasil.kesalahan_validasi
     assert hasil.peta is None
+
+
+
+def _masukan_rekomendasi_simpul():
+    hasil_ahp = hitung_ahp()
+    kriteria = muat_kriteria()
+    matriks = muat_kinerja()
+    skor = skor_topsis(matriks, hasil_ahp.bobot, muat_penanda_manfaat())
+    return (
+        muat_simpul_koridor(),
+        muat_kondisi_simpul(),
+        hasil_ahp.bobot,
+        [entri["criterion"] for entri in kriteria],
+        skor,
+        muat_alternatif(),
+    )
+
+
+def _kondisi_seragam(
+    kemacetan: float = 2.0,
+    konflik: float = 2.0,
+    dropoff: float = 2.0,
+    feeder: float = 2.0,
+    kompleksitas: float = 4.0,
+):
+    return {
+        id_simpul: {
+            "congestion_score": kemacetan,
+            "pedestrian_conflict_score": konflik,
+            "dropoff_disorder_score": dropoff,
+            "feeder_gap_score": feeder,
+            "implementation_complexity": kompleksitas,
+        }
+        for id_simpul in ID_SIMPUL
+    }
+
+
+def _hitung_rekomendasi(kondisi, skor_topsis=None, bobot=None, id_kriteria=None):
+    masukan = _masukan_rekomendasi_simpul()
+    return buat_rekomendasi_per_simpul(
+        masukan[0],
+        kondisi,
+        masukan[2] if bobot is None else bobot,
+        masukan[3] if id_kriteria is None else id_kriteria,
+        masukan[4] if skor_topsis is None else skor_topsis,
+        masukan[5],
+    )
+
+
+def test_rekomendasi_per_simpul_menggunakan_dataset_n1_sampai_n12():
+    masukan = _masukan_rekomendasi_simpul()
+    hasil = buat_rekomendasi_per_simpul(*masukan)
+    assert len(hasil) == 12
+    assert [entri["skor_urgensi"] for entri in hasil] == sorted(
+        (entri["skor_urgensi"] for entri in hasil), reverse=True
+    )
+    assert {entri["node_id"] for entri in hasil} == set(ID_SIMPUL)
+    assert all(
+        set(entri)
+        == {
+            "node_id",
+            "skor_urgensi",
+            "peringkat_urgensi",
+            "kode_paket",
+            "alasan",
+            "warna_rgba",
+        }
+        for entri in hasil
+    )
+    assert all(0.0 <= entri["skor_urgensi"] <= 100.0 for entri in hasil)
+    assert all(1 <= entri["peringkat_urgensi"] <= 12 for entri in hasil)
+    assert all(entri["kode_paket"] in ID_ALTERNATIF for entri in hasil)
+    assert all(len(entri["warna_rgba"]) == 4 for entri in hasil)
+
+
+def test_muat_kondisi_simpul_mendukung_nilai_pecahan():
+    kondisi = muat_kondisi_simpul()
+    assert kondisi["N5"]["congestion_score"] == pytest.approx(4.6)
+    assert kondisi["N5"]["pedestrian_conflict_score"] == pytest.approx(4.5)
+
+
+def test_pemetaan_masalah_tertinggi_ke_paket_a1_sampai_a4():
+    kasus = [
+        ("A1", {"congestion_score": 2.0, "pedestrian_conflict_score": 2.0, "dropoff_disorder_score": 5.0, "feeder_gap_score": 2.0}),
+        ("A2", {"congestion_score": 2.0, "pedestrian_conflict_score": 5.0, "dropoff_disorder_score": 2.0, "feeder_gap_score": 2.0}),
+        ("A3", {"congestion_score": 5.0, "pedestrian_conflict_score": 2.0, "dropoff_disorder_score": 2.0, "feeder_gap_score": 2.0}),
+        ("A4", {"congestion_score": 2.0, "pedestrian_conflict_score": 2.0, "dropoff_disorder_score": 2.0, "feeder_gap_score": 5.0}),
+    ]
+    for paket, nilai in kasus:
+        kondisi = _kondisi_seragam()
+        for id_simpul in ID_SIMPUL:
+            kondisi[id_simpul].update(nilai)
+        hasil = _hitung_rekomendasi(kondisi)
+        assert {entri["kode_paket"] for entri in hasil} == {paket}
+
+
+def test_paket_a5_hanya_dipilih_bila_kompleksitas_di_bawah_4():
+    kondisi = _kondisi_seragam(kemacetan=5.0, konflik=4.0, dropoff=3.0, feeder=2.0, kompleksitas=3.9)
+    hasil = _hitung_rekomendasi(kondisi)
+    assert {entri["kode_paket"] for entri in hasil} == {"A5"}
+
+    kondisi = _kondisi_seragam(kemacetan=5.0, konflik=4.0, dropoff=3.0, feeder=2.0, kompleksitas=4.0)
+    hasil = _hitung_rekomendasi(kondisi)
+    assert {entri["kode_paket"] for entri in hasil} == {"A3"}
+
+
+def test_seri_masalah_menggunakan_topsis_lalu_kode_paket_terkecil():
+    kondisi = _kondisi_seragam(kemacetan=5.0, konflik=5.0, dropoff=2.0, feeder=2.0)
+    skor = [0.1, 0.7, 0.7 + 5e-13, 0.2, 0.9]
+    hasil = _hitung_rekomendasi(kondisi, skor_topsis=skor)
+    assert {entri["kode_paket"] for entri in hasil} == {"A2"}
+    assert all("TOPSIS seri" in entri["alasan"] for entri in hasil)
+
+    hasil_topsis_tertinggi = _hitung_rekomendasi(
+        kondisi, skor_topsis=[0.1, 0.4, 0.8, 0.2, 0.9]
+    )
+    assert {entri["kode_paket"] for entri in hasil_topsis_tertinggi} == {"A3"}
+    assert all("TOPSIS memilih A3" in entri["alasan"] for entri in hasil_topsis_tertinggi)
+
+
+def test_seri_urgensi_memakai_peringkat_kompetisi_dan_urutan_id_numerik():
+    kondisi = _kondisi_seragam()
+    for id_simpul in ("N2", "N10"):
+        kondisi[id_simpul] = {
+            "congestion_score": 4.0,
+            "pedestrian_conflict_score": 4.0,
+            "dropoff_disorder_score": 4.0,
+            "feeder_gap_score": 4.0,
+            "implementation_complexity": 4.0,
+        }
+    hasil = _hitung_rekomendasi(kondisi)
+    assert [entri["node_id"] for entri in hasil[:2]] == ["N2", "N10"]
+    assert [entri["peringkat_urgensi"] for entri in hasil[:3]] == [1, 1, 3]
+
+
+def test_urgensi_minimum_memilih_paket_dengan_topsis_dan_alasan_khusus():
+    kondisi = _kondisi_seragam(kemacetan=1.0, konflik=1.0, dropoff=1.0, feeder=1.0)
+    hasil = _hitung_rekomendasi(
+        kondisi, skor_topsis=[0.2, 0.3, 0.4, 0.8, 0.95]
+    )
+    assert {entri["skor_urgensi"] for entri in hasil} == {0.0}
+    assert {entri["kode_paket"] for entri in hasil} == {"A4"}
+    assert {entri["alasan"] for entri in hasil} == {"Urgensi minimum"}
+    assert {tuple(entri["warna_rgba"]) for entri in hasil} == {(148, 163, 184, 230)}
+
+
+def test_warna_urgensi_tepat_pada_batas_50_dan_75():
+    kondisi_50 = _kondisi_seragam(kemacetan=3.0, konflik=3.0, dropoff=3.0, feeder=3.0)
+    hasil_50 = _hitung_rekomendasi(kondisi_50)
+    assert {entri["skor_urgensi"] for entri in hasil_50} == {50.0}
+    assert {tuple(entri["warna_rgba"]) for entri in hasil_50} == {(245, 158, 11, 235)}
+
+    kondisi_75 = _kondisi_seragam(kemacetan=4.0, konflik=4.0, dropoff=4.0, feeder=4.0)
+    hasil_75 = _hitung_rekomendasi(kondisi_75)
+    assert all(entri["skor_urgensi"] == pytest.approx(75.0) for entri in hasil_75)
+    assert {tuple(entri["warna_rgba"]) for entri in hasil_75} == {(239, 68, 68, 245)}
+
+
+def test_bobot_dipasangkan_berdasarkan_id_kriteria_dengan_kriteria_tambahan():
+    masukan = _masukan_rekomendasi_simpul()
+    hasil_asli = buat_rekomendasi_per_simpul(*masukan)
+    id_kriteria_baru = ("C7", "C5", "C4", "C3", "C2", "C1", "C6", "C8")
+    bobot_per_id = dict(zip(masukan[3], masukan[2]))
+    bobot_baru = [bobot_per_id.get(id_kriteria, 0.0) for id_kriteria in id_kriteria_baru[:-1]] + [0.1]
+    hasil_baru = _hitung_rekomendasi(
+        masukan[1],
+        skor_topsis=masukan[4],
+        bobot=bobot_baru,
+        id_kriteria=id_kriteria_baru,
+    )
+    skor_asli = {entri["node_id"]: entri["skor_urgensi"] for entri in hasil_asli}
+    skor_baru = {entri["node_id"]: entri["skor_urgensi"] for entri in hasil_baru}
+    assert skor_baru == pytest.approx(skor_asli)
+
+
+def test_rekomendasi_menolak_kondisi_simpul_tidak_valid():
+    kondisi = _kondisi_seragam()
+    kondisi["N5"]["congestion_score"] = 5.1
+    with pytest.raises(ValueError, match="N5, congestion_score"):
+        _hitung_rekomendasi(kondisi)
+
+
+
+def test_contoh_n5_mengikuti_rubrik_urgensi_dan_kompleksitas():
+    kondisi = _kondisi_seragam()
+    kondisi["N5"] = {
+        "congestion_score": 5.0,
+        "pedestrian_conflict_score": 2.0,
+        "dropoff_disorder_score": 3.0,
+        "feeder_gap_score": 2.0,
+        "implementation_complexity": 2.0,
+    }
+    hasil_awal = _hitung_rekomendasi(kondisi)
+    n5_awal = next(entri for entri in hasil_awal if entri["node_id"] == "N5")
+    assert n5_awal["skor_urgensi"] == pytest.approx(45.71, abs=0.01)
+    assert n5_awal["kode_paket"] == "A3"
+
+    kondisi["N5"]["pedestrian_conflict_score"] = 4.0
+    hasil_konflik = _hitung_rekomendasi(kondisi)
+    n5_konflik = next(entri for entri in hasil_konflik if entri["node_id"] == "N5")
+    assert n5_konflik["skor_urgensi"] == pytest.approx(67.49, abs=0.01)
+    assert n5_konflik["kode_paket"] == "A5"
+
+    kondisi["N5"]["implementation_complexity"] = 4.0
+    hasil_kompleks = _hitung_rekomendasi(kondisi)
+    n5_kompleks = next(entri for entri in hasil_kompleks if entri["node_id"] == "N5")
+    assert n5_kompleks["skor_urgensi"] == pytest.approx(n5_konflik["skor_urgensi"])
+    assert n5_kompleks["kode_paket"] == "A3"
